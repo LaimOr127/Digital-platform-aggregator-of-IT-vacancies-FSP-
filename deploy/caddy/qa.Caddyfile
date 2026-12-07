@@ -1,0 +1,5 @@
+import /etc/caddy/site.Caddyfile
+
+:8025 {
+	reverse_proxy mailpit:8025
+}

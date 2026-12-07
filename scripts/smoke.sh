@@ -30,20 +30,31 @@ PW="Smoke-pass-$(openssl rand -hex 4)"
 J='Content-Type: application/json'
 # JSON собираем через printf: фигурные скобки внутри $(...) оболочка может раскрыть
 body() { printf '{"email":"%s","password":"%s"%s}' "$EMAIL" "$1" "${2:-}"; }
-check "Регистрация кандидата (без раскрытия email)" 202 "$(code -H "$J" -d "$(body "$PW" ',"full_name":"Смоук Тест","consent":true')" "$BASE/api/v1/auth/register/candidate")"
+# Передаём UTF-8 через stdin, чтобы Windows curl не перекодировал имя из argv.
+check "Регистрация кандидата (без раскрытия email)" 202 "$(body "$PW" ',"full_name":"Смоук Тест","consent":true' |
+  code -H "$J" --data-binary @- "$BASE/api/v1/auth/register/candidate")"
 check "Вход до подтверждения почты"           403 "$(code -H "$J" -d "$(body "$PW")" "$BASE/api/v1/auth/login")"
 # письмо отправляет worker через Mailpit (dev); ссылка подтверждения — из письма
 LINK=""; i=0
 while [ -z "$LINK" ] && [ $i -lt 20 ]; do
   ID="$(curl -s "$MAIL/api/v1/search?query=to%3A$(printf '%s' "$EMAIL" | sed 's/@/%40/')" | sed -n 's/.*"ID":"\([^"]*\)".*/\1/p' | head -1)"
-  [ -n "$ID" ] && LINK="$(curl -s "$MAIL/api/v1/message/$ID" | sed -n 's/.*verify-email#token=\([A-Za-z0-9_-]*\).*/\1/p' | head -1)"
+  if [ -n "$ID" ]; then
+    MESSAGE="$(curl -s "$MAIL/api/v1/message/$ID")"
+    LINK="$(printf '%s' "$MESSAGE" | sed -n 's/.*verify-email#token=\([A-Za-z0-9_-]*\).*/\1/p' | head -1)"
+  fi
   [ -z "$LINK" ] && { i=$((i+1)); sleep 1; }
 done
 check "Письмо подтверждения пришло (Mailpit)" 1   "$([ -n "$LINK" ] && echo 1 || echo 0)"
+if [ -n "${SMOKE_MAIL_LINK_BASE:-}" ]; then
+  case "${MESSAGE:-}" in
+    *"$SMOKE_MAIL_LINK_BASE/verify-email#token=$LINK"*) check "Ссылка письма ведёт на стенд" 1 "$([ -n "$LINK" ] && echo 1 || echo 0)" ;;
+    *) check "Ссылка письма ведёт на стенд" 1 0 ;;
+  esac
+fi
 check "Подтверждение почты по ссылке"         204 "$(code -H "$J" -d "{\"token\":\"$LINK\"}" "$BASE/api/v1/auth/verify-email")"
 TOKEN="$(curl -s -H "$J" -d "$(body "$PW")" "$BASE/api/v1/auth/login" | sed -n 's/.*"access_token":"\([^"]*\)".*/\1/p')"
 check "Вход после подтверждения выдаёт токен" 1   "$([ -n "$TOKEN" ] && echo 1 || echo 0)"
-check "Профиль кандидата (RLS + расшифровка)" 1   "$(curl -s -H "Authorization: Bearer $TOKEN" "$BASE/api/v1/candidate/profile" | grep -c 'Смоук Тест')"
+check "Профиль кандидата (RLS + расшифровка)" 1   "$(curl -s -H "Authorization: Bearer $TOKEN" "$BASE/api/v1/candidate/profile" | grep -Fc '"full_name":"Смоук Тест"')"
 check "Вход с неверным паролем"               401 "$(code -H "$J" -d "$(body Wrong-pass-42)" "$BASE/api/v1/auth/login")"
 check "Кабинет работодателя закрыт кандидату" 403 "$(code -H "Authorization: Bearer $TOKEN" "$BASE/api/v1/employer/vacancies")"
 check "Без токена — 401"                      401 "$(code "$BASE/api/v1/candidate/profile")"
@@ -63,6 +74,8 @@ if [ -n "$DEMO" ]; then
   check "Паспорт не индексируется"              1   "$(curl -sI "$BASE/passport/$PID" | grep -ic '^x-robots-tag: noindex')"
   check "Отвязка ФСП отзывает паспорт"          204 "$(code -X DELETE -H "$AUTH" "$BASE/api/v1/candidate/fsp")"
   check "Отозванный паспорт не действителен"    1   "$(curl -s "$BASE/api/v1/public/passport/$PID" | grep -c '"valid":false')"
+elif [ "${SMOKE_REQUIRE_FSP_MOCK:-0}" = 1 ]; then
+  check "Мок ФСП вернул демо-код" 1 0
 else
   echo "  SKIP ФСП: стенд без демо-кодов (FSP_DEMO_CODES=false)"
 fi

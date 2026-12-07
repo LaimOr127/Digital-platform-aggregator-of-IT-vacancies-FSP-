@@ -1,0 +1,61 @@
+# Use scripts/test-stack.sh to allocate the project and its synthetic settings.
+networks:
+  edge: { internal: true }
+
+services:
+  db:
+    image: postgres:16.16-alpine3.24
+    healthcheck:
+      # The initdb server listens on a Unix socket before the final server starts.
+      test: [CMD-SHELL, 'pg_isready -h 127.0.0.1 -U "$$POSTGRES_USER" -d "$$POSTGRES_DB"']
+
+  migrate:
+    image: ${QA_PROJECT:?}/api:local
+  api:
+    image: ${QA_PROJECT:?}/api:local
+    environment:
+      FSP_BASE_URL: http://fsp-mock:8001
+      FSP_API_KEY: ${FSP_API_KEY:?}
+      FSP_DEMO_CODES: "true"
+  worker:
+    image: ${QA_PROJECT:?}/api:local
+    environment:
+      FSP_BASE_URL: http://fsp-mock:8001
+      FSP_API_KEY: ${FSP_API_KEY:?}
+      SMTP_HOST: mailpit
+      SMTP_PORT: "1025"
+      SMTP_USER: ""
+      SMTP_PASSWORD: ""
+      SMTP_FROM: no-reply@example.org
+      SMTP_STARTTLS: "false"
+    depends_on:
+      mailpit: { condition: service_healthy }
+  web:
+    image: ${QA_PROJECT:?}/web:local
+  fsp-mock:
+    image: ${QA_PROJECT:?}/fsp-mock:local
+    environment:
+      FSP_MOCK_EXPOSE_CODES: "true"
+  proxy:
+    ports: ["127.0.0.1::80", "127.0.0.1::8025"]
+    volumes:
+      - ./caddy/qa.Caddyfile:/etc/caddy/Caddyfile:ro
+      - ./caddy/Caddyfile:/etc/caddy/site.Caddyfile:ro
+  mailpit:
+    image: axllent/mailpit:v1.34.0
+    extends: { file: common.yml, service: hardened }
+    user: "65534:65534"
+    environment:
+      MP_ALLOWED_HOSTS: 127.0.0.1,localhost
+      MP_DISABLE_VERSION_CHECK: "true"
+      MP_SMTP_DISABLE_RDNS: "true"
+      MP_SMTP_ALLOWED_RECIPIENTS: '@example\.org$$'
+      MP_MAX_MESSAGES: "500"
+    networks: [internal, edge]
+  backend-test:
+    profiles: [test]
+    build: { context: ../backend, target: test }
+    image: ${QA_PROJECT:?}/backend-test:local
+    environment:
+      TEST_POSTGRES_URL: postgresql+asyncpg://${DB_OWNER_USER:?}:${DB_OWNER_PASSWORD:?}@db:5432/${DB_NAME:?}
+    networks: [internal]

@@ -17,15 +17,6 @@ jobs:
   backend:
     runs-on: ubuntu-latest
     defaults: { run: { working-directory: backend } }
-    services:
-      postgres:
-        image: postgres:16-alpine
-        env: { POSTGRES_PASSWORD: ci-only-throwaway, POSTGRES_DB: itmatch_test }
-        ports: ["5432:5432"]
-        options: >-
-          --health-cmd "pg_isready -U postgres" --health-interval 5s --health-retries 20
-    env:
-      TEST_POSTGRES_URL: postgresql+asyncpg://postgres:ci-only-throwaway@localhost:5432/itmatch_test
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -33,6 +24,9 @@ jobs:
       - run: pip install -r requirements-dev.txt pip-audit
       - run: ruff check . && ruff format --check .
       - run: pytest -q --cov
+      - name: PostgreSQL migrations and RLS
+        working-directory: .
+        run: ./scripts/test-backend.sh postgres
       - run: pip-audit -r requirements.txt
 
   fsp-mock:
@@ -64,12 +58,39 @@ jobs:
     needs: [backend, fsp-mock, frontend]
     steps:
       - uses: actions/checkout@v4
-      - run: make env
-      - run: make config MODE=dev && make config MODE=prod
-      - run: make dev
-      - run: make verify
-      - run: make test-backend
+      - name: Allocate two isolated projects
+        run: |
+          primary=$(sh scripts/test-stack.sh new)
+          echo "QA_PRIMARY=$primary" >> "$GITHUB_ENV"
+          neighbor=$(sh scripts/test-stack.sh new)
+          echo "QA_NEIGHBOR=$neighbor" >> "$GITHUB_ENV"
+      - name: Validate Compose and migrate an empty database
+        run: |
+          sh scripts/test-stack.sh config "$QA_PRIMARY"
+          sh scripts/test-stack.sh migrate "$QA_PRIMARY"
+      - name: Verify local web, mail, isolation and reset
+        run: |
+          sh scripts/test-stack.sh up "$QA_PRIMARY"
+          sh scripts/test-stack.sh up "$QA_NEIGHBOR"
+          primary_urls=$(sh scripts/test-stack.sh urls "$QA_PRIMARY")
+          neighbor_urls=$(sh scripts/test-stack.sh urls "$QA_NEIGHBOR")
+          test "$(printf '%s\n' "$primary_urls" "$neighbor_urls" | sort -u | wc -l)" -eq 4
+          sh scripts/test-stack.sh check-empty "$QA_PRIMARY"
+          sh scripts/test-stack.sh probe "$QA_PRIMARY"
+          sh scripts/test-stack.sh check-empty "$QA_NEIGHBOR"
+          sh scripts/test-stack.sh reset "$QA_PRIMARY"
+          sh scripts/test-stack.sh check-empty "$QA_PRIMARY"
+          test "$(sh scripts/test-stack.sh urls "$QA_NEIGHBOR")" = "$neighbor_urls"
+          sh scripts/test-stack.sh probe "$QA_NEIGHBOR"
       - if: failure()
-        run: make ps; make logs-dump
+        run: |
+          for project in ${QA_PRIMARY:-} ${QA_NEIGHBOR:-}; do
+            sh scripts/test-stack.sh logs "$project" || true
+          done
       - if: always()
-        run: make clean
+        run: |
+          status=0
+          for project in ${QA_PRIMARY:-} ${QA_NEIGHBOR:-}; do
+            sh scripts/test-stack.sh destroy "$project" || status=1
+          done
+          exit "$status"
