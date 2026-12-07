@@ -1,15 +1,17 @@
 import { useState } from "react";
+import type { ContactChannelKind, RecipientKind } from "../../api/recruiterContacts";
 import { Alert } from "../../ui/Alert";
 import { Button } from "../../ui/Button";
 import { Card, CardTitle } from "../../ui/Card";
 import { ContactQuota, type QuotaDisplay } from "./ContactQuota";
 import { commercialCopy, type CommercialLocale } from "./copy";
 
-export type ContactChannel = "email" | "phone" | "telegram";
+export type ContactChannel = ContactChannelKind;
 // Presentation data deliberately excludes addresses; only an explicit reveal supplies one.
 export type RecipientDisplay = {
   id: string;
   name: string;
+  kind: RecipientKind;
   previouslyOpened: boolean;
   channels: ContactChannel[];
 };
@@ -43,6 +45,7 @@ export function RecruiterContactsView({ locale = "ru", recipients, quota, loadin
     <ul className="divide-y divide-line">
       {recipients.map((recipient) => <li key={recipient.id} className="space-y-3 py-4 first:pt-0 last:pb-0">
         <p className="break-words font-medium">{recipient.name}</p>
+        <p className="text-sm text-muted">{t[recipient.kind]}</p>
         {recipient.previouslyOpened && <p className="text-sm text-muted">{t.previouslyOpened}</p>}
         <div className="flex flex-wrap gap-2">
           {recipient.channels.map((channel) => <Button key={channel} variant="secondary" size="sm"

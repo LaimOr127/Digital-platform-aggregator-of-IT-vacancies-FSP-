@@ -11,7 +11,7 @@ export type ChannelDraft = { channel: ContactChannel; address: string; showAddre
 type Props = {
   locale?: CommercialLocale;
   kind: "recruiter" | "company_inbox";
-  access: "loading" | "forbidden" | "unconfigured" | "ready";
+  access: "loading" | "forbidden" | "error" | "unconfigured" | "ready";
   editable: boolean;
   pending: boolean;
   error?: string;
@@ -23,14 +23,16 @@ type Props = {
   onSaveConsent: () => void;
   onSaveChannel: () => void;
   onRemoveChannel: () => void;
+  onRefresh?: () => void;
 };
 
-export function RecruiterContactSettingsView({ locale = "ru", kind, access, editable, pending, error, consent, channel, channelExists, onConsentChange, onChannelChange, onSaveConsent, onSaveChannel, onRemoveChannel }: Props) {
+export function RecruiterContactSettingsView({ locale = "ru", kind, access, editable, pending, error, consent, channel, channelExists, onConsentChange, onChannelChange, onSaveConsent, onSaveChannel, onRemoveChannel, onRefresh }: Props) {
   const t = commercialCopy[locale];
   return <Card className="min-w-0 space-y-5">
     <CardTitle>{t[kind]}</CardTitle>
+    {onRefresh && <Button variant="secondary" onClick={onRefresh} disabled={pending || access === "loading"}>{t.retry}</Button>}
     {error && <Alert>{error}</Alert>}
-    {access === "loading" ? <p role="status">{t.loading}</p> : access === "forbidden" ? <Alert>{t.unavailable}</Alert> : <>
+    {access === "loading" ? <p role="status">{t.loading}</p> : access === "forbidden" ? <Alert>{kind === "company_inbox" ? t.ownerOnly : t.unavailable}</Alert> : access === "error" ? null : <>
       {!editable && <Alert tone="info">{kind === "company_inbox" ? t.ownerOnly : t.unavailable}</Alert>}
       {access === "unconfigured" && <p className="text-sm text-muted">{t.unconfigured}</p>}
       <form onSubmit={(event) => { event.preventDefault(); if (editable && !pending) onSaveConsent(); }}>
@@ -44,7 +46,7 @@ export function RecruiterContactSettingsView({ locale = "ru", kind, access, edit
           <Button type="submit" loading={pending}>{t.saveConsent}</Button>
         </fieldset>
       </form>
-      {access === "ready" && <form onSubmit={(event) => { event.preventDefault(); if (editable && !pending) onSaveChannel(); }} className="border-t border-line pt-5">
+      <form onSubmit={(event) => { event.preventDefault(); if (editable && !pending) onSaveChannel(); }} className="border-t border-line pt-5">
         <fieldset disabled={!editable || pending} className="grid min-w-0 gap-4 disabled:opacity-60 sm:grid-cols-2">
           <legend className="mb-3 font-medium">{t.channel}</legend>
           <Field label={t.channel}>
@@ -63,7 +65,7 @@ export function RecruiterContactSettingsView({ locale = "ru", kind, access, edit
             {channelExists && <Button variant="danger" disabled={pending} onClick={onRemoveChannel}>{t.removeChannel}</Button>}
           </div>
         </fieldset>
-      </form>}
+      </form>
     </>}
   </Card>;
 }

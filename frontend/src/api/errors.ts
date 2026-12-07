@@ -1,4 +1,6 @@
-// Единый формат ошибок API: {"error": {"code", "message", "details"?}}.
+import type { components } from "./schema";
+
+// Единый формат ошибок API: {"error": {"code", "message", "details"?, "quota"?}}.
 type ErrorDetail = { loc: (string | number)[]; msg: string };
 
 export class ApiError extends Error {
@@ -7,6 +9,7 @@ export class ApiError extends Error {
     readonly code: string,
     message: string,
     readonly details: ErrorDetail[] = [],
+    readonly quota?: components["schemas"]["ContactQuotaOut"],
   ) {
     super(message);
     this.name = "ApiError";
@@ -16,8 +19,8 @@ export class ApiError extends Error {
 export async function toApiError(res: Response): Promise<ApiError> {
   try {
     const body = await res.json();
-    const { code, message, details } = body.error ?? {};
-    if (typeof code === "string") return new ApiError(res.status, code, message ?? code, details ?? []);
+    const { code, message, details, quota } = body.error ?? {};
+    if (typeof code === "string") return new ApiError(res.status, code, message ?? code, details ?? [], quota);
   } catch {
     // не JSON (например, ошибка прокси) — ниже общий ответ
   }

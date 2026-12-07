@@ -10,8 +10,8 @@ import { CommercialView, type CommercialDisplay } from "./CommercialView";
 // Presentation fixtures only. API fixtures will be generated against the service contract.
 const quota: QuotaDisplay = { limit: 3, remaining: 0, resetAt: "2026-12-08T00:00:00Z", windowTimezone: "Europe/Moscow", unlimited: false };
 const contactProps = (): ComponentProps<typeof RecruiterContactsView> => ({
-  recipients: [{ id: "new", name: "New recruiter", previouslyOpened: false, channels: ["email"] },
-    { id: "old", name: "Known recruiter", previouslyOpened: true, channels: ["telegram"] }],
+  recipients: [{ id: "new", kind: "recruiter", name: "New recruiter", previouslyOpened: false, channels: ["email"] },
+    { id: "old", kind: "company_inbox", name: "Known recruiter", previouslyOpened: true, channels: ["telegram"] }],
   quota, loading: false, busy: false, disclosed: null,
   onReveal: vi.fn(), onHide: vi.fn(), onRefresh: vi.fn(),
 });
@@ -103,7 +103,7 @@ describe("contact presentation", () => {
 describe("contact settings presentation", () => {
   it("does not turn forbidden access into an empty editable form", () => {
     render(<RecruiterContactSettingsView {...settingsProps()} access="forbidden" editable={false} />);
-    expect(screen.getByRole("alert")).toHaveTextContent("Нет доступа");
+    expect(screen.getByRole("alert")).toHaveTextContent("только владелец организации");
     expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Сохранить согласия" })).not.toBeInTheDocument();
   });
@@ -134,10 +134,11 @@ describe("contact settings presentation", () => {
     expect(props.onChannelChange).not.toHaveBeenCalled();
   });
 
-  it("shows an unconfigured state without pretending a channel exists", () => {
-    render(<RecruiterContactSettingsView {...settingsProps()} access="unconfigured" />);
+  it("allows initial channel creation without pretending a channel exists", () => {
+    render(<RecruiterContactSettingsView {...settingsProps()} access="unconfigured" channelExists={false} />);
     expect(screen.getByText("Контакт ещё не настроен.")).toBeInTheDocument();
-    expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
+    expect(screen.getByRole("textbox")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Удалить канал" })).not.toBeInTheDocument();
   });
 });
 

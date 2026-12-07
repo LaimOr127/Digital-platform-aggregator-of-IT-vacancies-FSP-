@@ -3,7 +3,7 @@ export type CommercialLocale = "ru" | "en";
 
 export const commercialCopy = {
   ru: {
-    contacts: "Контакты работодателя", empty: "Доступных контактов пока нет.",
+    contacts: "Контакты работодателя", closeContacts: "Закрыть контакты", empty: "Доступных контактов пока нет.",
     quota: "Новые контакты", unlimited: "Без ограничений", remaining: "Осталось", of: "из",
     resets: "Следующее обновление", quotaHint: "Повторное открытие того же получателя не расходует квоту.",
     exhausted: "Квота новых контактов исчерпана. Ранее открытые контакты можно запросить повторно, пока владелец разрешает доступ.",
@@ -12,6 +12,7 @@ export const commercialCopy = {
     loading: "Загрузка…", retry: "Обновить", copy: "Скопировать", copied: "Скопировано", copyFailed: "Не удалось скопировать. Выделите адрес и скопируйте вручную.",
     email: "Email", phone: "Телефон", telegram: "Telegram",
     recruiter: "Личные контакты рекрутера", company_inbox: "Общий контакт компании",
+    contactSettings: "Контакты для кандидатов",
     accepting: "Принимать новые обращения", acceptingHint: "Пауза останавливает новые открытия. Уже открытые контакты остаются доступны при действующем согласии.",
     showAddress: "Разрешить показ адресов", relay: "Разрешить передачу сообщений", notify: "Получать уведомления",
     consent: "Согласия", saveConsent: "Сохранить согласия", channel: "Канал связи", address: "Адрес или номер",
@@ -32,7 +33,7 @@ export const commercialCopy = {
     cancelled: "Продление отключено", periodEnd: "Конец периода", ownerBilling: "Подпиской компании управляет владелец организации.",
   },
   en: {
-    contacts: "Employer contacts", empty: "No contacts are available yet.",
+    contacts: "Employer contacts", closeContacts: "Close contacts", empty: "No contacts are available yet.",
     quota: "New contacts", unlimited: "Unlimited", remaining: "Remaining", of: "of",
     resets: "Next reset", quotaHint: "Opening the same recipient again does not use your quota.",
     exhausted: "Your new-contact quota is exhausted. You can request previously opened contacts again while the owner allows access.",
@@ -41,6 +42,7 @@ export const commercialCopy = {
     loading: "Loading…", retry: "Refresh", copy: "Copy", copied: "Copied", copyFailed: "Could not copy. Select the address and copy it manually.",
     email: "Email", phone: "Phone", telegram: "Telegram",
     recruiter: "Recruiter's personal contacts", company_inbox: "Shared company contact",
+    contactSettings: "Contact settings for candidates",
     accepting: "Accept new contacts", acceptingHint: "Pausing stops new openings. Previously opened contacts remain available while consent is valid.",
     showAddress: "Allow address disclosure", relay: "Allow message forwarding", notify: "Receive notifications",
     consent: "Consent", saveConsent: "Save consent", channel: "Contact channel", address: "Address or number",

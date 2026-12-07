@@ -6,7 +6,7 @@ const BASE = "/api/v1";
 type Method = "GET" | "POST" | "PATCH" | "PUT" | "DELETE";
 type QueryValue = string | number | boolean | null | undefined;
 type Query = Record<string, QueryValue | readonly string[]>;
-type Options = { body?: unknown; query?: Query; headers?: Record<string, string> };
+type Options = { body?: unknown; query?: Query; headers?: Record<string, string>; cache?: RequestCache };
 
 function readCookie(name: string): string | null {
   const match = document.cookie.split("; ").find((part) => part.startsWith(`${name}=`));
@@ -26,7 +26,7 @@ function buildUrl(path: string, query?: Query): string {
   return `${BASE}${path}${qs ? `?${qs}` : ""}`;
 }
 
-function send(method: Method, url: string, body: unknown, token: string | null, extra: Record<string, string> = {}) {
+function send(method: Method, url: string, body: unknown, token: string | null, extra: Record<string, string> = {}, cache?: RequestCache) {
   const headers: Record<string, string> = { ...extra };
   // FormData (загрузка файла): заголовок с границей частей браузер выставит сам
   const isForm = body instanceof FormData;
@@ -34,6 +34,7 @@ function send(method: Method, url: string, body: unknown, token: string | null, 
   if (token) headers.Authorization = `Bearer ${token}`;
   return fetch(url, {
     method,
+    ...(cache ? { cache } : {}),
     headers,
     credentials: "same-origin",
     body: body === undefined ? undefined : isForm ? body : JSON.stringify(body),
@@ -83,7 +84,7 @@ const transientError = () => new ApiError(503, "session_refresh_failed", "Нет
 export async function api<T = unknown>(method: Method, path: string, options: Options = {}): Promise<T> {
   const url = buildUrl(path, options.query);
   const token = session.get();
-  let res = await send(method, url, options.body, token, options.headers);
+  let res = await send(method, url, options.body, token, options.headers, options.cache);
   if (res.status === 401 && token) {
     // токен уже обновил параллельный запрос — повторяем с ним, без лишней ротации
     const current = session.get();
@@ -92,7 +93,7 @@ export async function api<T = unknown>(method: Method, path: string, options: Op
     if (outcome === "invalid") {
       session.clear();
     } else {
-      res = await send(method, url, options.body, session.get(), options.headers);
+      res = await send(method, url, options.body, session.get(), options.headers, options.cache);
     }
   }
   if (!res.ok) throw await toApiError(res);

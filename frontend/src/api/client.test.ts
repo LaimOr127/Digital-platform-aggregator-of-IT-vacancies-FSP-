@@ -67,11 +67,13 @@ describe("api", () => {
       .mockResolvedValueOnce(json(401, { error: { code: "unauthorized", message: "x" } }))
       .mockResolvedValueOnce(token("fresh"))
       .mockResolvedValueOnce(json(200, { id: 1 }));
-    await expect(api("GET", "/auth/me")).resolves.toEqual({ id: 1 });
+    await expect(api("GET", "/auth/me", { cache: "no-store" })).resolves.toEqual({ id: 1 });
     const [refreshUrl, refreshInit] = fetchMock.mock.calls[1];
     expect(refreshUrl).toBe("/api/v1/auth/refresh");
     expect(refreshInit.headers["X-CSRF-Token"]).toBe("csrf-123");
     expect(fetchMock.mock.calls[2][1].headers.Authorization).toBe("Bearer fresh");
+    expect(fetchMock.mock.calls[0][1].cache).toBe("no-store");
+    expect(fetchMock.mock.calls[2][1].cache).toBe("no-store");
     expect(session.get()).toBe("fresh");
   });
 
