@@ -3,9 +3,7 @@
 from typing import Annotated, Literal
 from uuid import UUID
 
-from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, model_validator
-
-from app.schemas.candidate import Contacts
+from pydantic import AfterValidator, AwareDatetime, BaseModel, ConfigDict, Field, model_validator
 
 SourceKind = Literal["file", "fsp", "hh", "linkedin", "indeed", "boss_zhipin", "zhaopin", "51job"]
 ProfileField = Literal[
@@ -23,10 +21,20 @@ ProfileField = Literal[
     "experience_years",
     "roles",
     "soft_skills",
-    "contacts",
+    "contacts.email",
+    "contacts.phone",
+    "contacts.telegram",
 ]
-FieldValue = str | bool | int | float | list[str] | Contacts
-ProfileVersion = Annotated[int, Field(strict=True, ge=0)]
+FieldValue = str | bool | int | float | list[str]
+
+
+def _bigint(value: str) -> str:
+    if int(value) > 2**63 - 1:
+        raise ValueError("Версия выходит за пределы BIGINT")
+    return value
+
+
+Version = Annotated[str, Field(pattern=r"^(0|[1-9][0-9]{0,18})$"), AfterValidator(_bigint)]
 
 
 class ImportDTO(BaseModel):
@@ -36,6 +44,9 @@ class ImportDTO(BaseModel):
 class ImportItemIn(ImportDTO):
     item_id: UUID = Field(description="Стабильный ключ элемента, свой UUID на каждый файл.")
     kind: SourceKind
+    consent_id: UUID | None = Field(
+        default=None, description="Разрешение текущего пользователя, если его требует источник."
+    )
 
 
 class ImportBatchIn(ImportDTO):
@@ -65,26 +76,33 @@ class ImportSourceError(ImportDTO):
 
 
 class ImportItemOut(ImportItemIn):
-    phase: Literal["awaiting_file", "queued", "running", "succeeded", "failed", "unavailable"]
-    processed_count: int = Field(ge=0, description="Фактически обработанные записи.")
+    attempt_id: UUID
+    state: Literal["awaiting_upload", "queued", "running", "succeeded", "failed", "unavailable"]
+    phase: Literal["waiting", "reading", "parsing", "saving", "finished"]
+    done: int = Field(ge=0, description="Фактически обработанные записи.")
+    total: int | None = Field(default=None, ge=0)
+    label: str = Field(max_length=120, description="Безопасная подпись элемента для владельца.")
+    next_action: Literal["upload_file", "wait", "retry", "authorize", "none"]
     error: ImportSourceError | None
 
     @model_validator(mode="after")
     def error_matches_phase(self):
-        if (self.phase in {"failed", "unavailable"}) != (self.error is not None):
+        if (self.state in {"failed", "unavailable"}) != (self.error is not None):
             raise ValueError("Ошибке источника должна соответствовать фаза")
         return self
 
 
 class ImportVariantOut(ImportDTO):
-    variant_id: UUID
+    option_id: UUID
     item_id: UUID = Field(description="Источник в items этого пакета.")
     value: FieldValue
-    observed_at: AwareDatetime
+    imported_at: AwareDatetime
+    source_updated_at: AwareDatetime | None
 
 
 class ImportFieldOut(ImportDTO):
-    field: ProfileField
+    field: ProfileField | Literal["grade", "specialization"]
+    locked: bool
     current_value: FieldValue | None
     current_source: SourceKind | Literal["manual"] | None
     current_updated_at: AwareDatetime | None
@@ -95,18 +113,38 @@ class ImportBatchOut(ImportDTO):
     """Срез текущего профиля и уже полученных вариантов, включая частичный результат."""
 
     batch_id: UUID
-    profile_version: ProfileVersion
+    base_profile_version: Version
+    profile_version: Version = Field(description="Текущая версия профиля при чтении.")
+    batch_version: Version
     items: list[ImportItemOut]
     fields: list[ImportFieldOut]
 
+    @model_validator(mode="after")
+    def coherent_options(self):
+        items = {item.item_id for item in self.items}
+        options = [option for field in self.fields for option in field.variants]
+        if (
+            len(items) != len(self.items)
+            or len({field.field for field in self.fields}) != len(self.fields)
+            or len({option.option_id for option in options}) != len(options)
+            or any(option.item_id not in items for option in options)
+        ):
+            raise ValueError("Несогласованные источники или варианты в результате")
+        return self
+
 
 class ImportSelection(ImportDTO):
-    field: ProfileField
-    variant_id: UUID
+    field: ProfileField | Literal["grade", "specialization"]
+    option_id: UUID
+
+
+class ImportRetryIn(ImportDTO):
+    expected_attempt_id: UUID
 
 
 class ImportApplyIn(ImportDTO):
-    expected_profile_version: ProfileVersion
+    expected_profile_version: Version
+    expected_batch_version: Version
     selections: list[ImportSelection] = Field(
         min_length=1, max_length=32, description="Только варианты этого поля из этого пакета."
     )
@@ -114,7 +152,7 @@ class ImportApplyIn(ImportDTO):
     @model_validator(mode="after")
     def unique_selection(self):
         if len({s.field for s in self.selections}) != len(self.selections) or len(
-            {s.variant_id for s in self.selections}
+            {s.option_id for s in self.selections}
         ) != len(self.selections):
             raise ValueError("Поле или вариант выбраны дважды")
         return self
@@ -123,25 +161,62 @@ class ImportApplyIn(ImportDTO):
 class ImportApplyOut(ImportDTO):
     """Квитанция сохранения. Тот же ключ и тело возвращают исходную квитанцию."""
 
+    apply_id: UUID
     batch_id: UUID
-    profile_version: ProfileVersion
-    applied: list[ImportSelection]
+    profile_version: Version
+    changed_fields: list[ProfileField]
 
 
 class ImportConflict(ImportDTO):
-    code: Literal["profile_version_conflict", "idempotency_conflict", "invalid_state"]
+    code: Literal[
+        "idempotency_conflict",
+        "stale_option",
+        "locked_field",
+        "import_source_state_conflict",
+        "file_content_conflict",
+        "invalid_state",
+    ]
     message: str
+
+
+class ProfileVersionConflict(ImportDTO):
+    code: Literal["profile_version_conflict"]
+    message: str
+    current_profile_version: Version
+
+
+class BatchVersionConflict(ImportDTO):
+    code: Literal["batch_version_conflict"]
+    message: str
+    current_batch_version: Version
 
 
 class ImportConflictOut(ImportDTO):
     """Ничего не записано. GET исходного пакета возвращает актуальный срез для выбора."""
 
-    error: ImportConflict
+    error: Annotated[
+        ProfileVersionConflict | BatchVersionConflict | ImportConflict, Field(discriminator="code")
+    ]
 
 
 class ImportSourceCapability(ImportDTO):
     kind: SourceKind
     available: bool = Field(description="Можно запустить пакетный импорт в текущем аккаунте.")
+    formats: list[Literal["pdf", "docx"]] = Field(default_factory=list)
+    max_bytes: int | None = Field(default=None, gt=0)
+    action: Literal["upload_file", "authorize", "link_fsp", "none"] = "none"
+    conditions: list[
+        Literal[
+            "own_file",
+            "local_import_consent",
+            "verified_fsp_link",
+            "registered_app_and_applicant_permission",
+            "separate_portability_product_and_region",
+            "ats_access_does_not_grant_profile_import",
+            "partner_access_and_format_unconfirmed",
+            "direct_access_and_export_unconfirmed",
+        ]
+    ] = Field(description="Условия источника для импорта собственного профиля.")
     reason: Literal[
         "available",
         "service_unavailable",
