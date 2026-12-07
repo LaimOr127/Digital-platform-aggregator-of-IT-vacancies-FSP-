@@ -31,6 +31,7 @@ from app.services.client_api import (
     _context,
 )
 from app.services.commercial import BillingEventKind, TrustedBillingEvent, TrustedBillingService
+from app.services.recruiter_contacts import _lock_candidate
 from tests.dbsetup import APP_ROLE
 from tests.flows import approved_employer, verified_candidate
 from tests.helpers import bearer, create_vacancy
@@ -249,6 +250,34 @@ async def test_expired_key_or_entitlement_does_not_consume_quota(db, expiry_sql,
     assert await _usage() == []
 
 
+async def test_key_expiry_is_rechecked_after_waiting_for_the_commercial_lock(db):
+    actor = await _candidate(db)
+    await _grant(db, await _plus(db, actor))
+    key = await _issue(db, actor, PROFILE)
+    async with (
+        asyncio.timeout(15),
+        db.sessionmaker() as blocker,
+        service(db) as reader,
+        db.sessionmaker() as observer,
+    ):
+        await _lock_candidate(blocker, actor.user_id)
+        blocker_pid = await blocker.scalar(text("SELECT pg_backend_pid()"))
+        reader_pid = await reader.session.scalar(text("SELECT pg_backend_pid()"))
+        pending = asyncio.create_task(reader.read(key.secret, scope=PROFILE))
+        try:
+            await _wait_blocked_by(observer, reader_pid, blocker_pid)
+            await _owner_sql(
+                "UPDATE client_api_keys SET created_at = now() - interval '1 day', "
+                "expires_at = clock_timestamp() WHERE id = :id",
+                id=key.key.id,
+            )
+        finally:
+            await blocker.rollback()
+            (outcome,) = await asyncio.gather(pending, return_exceptions=True)
+    assert isinstance(outcome, InvalidApiKey)
+    assert await _usage() == []
+
+
 async def test_current_actor_company_membership_and_role(db):
     own = (await _publish(db)).owner
     rival = (await _publish(db)).owner
@@ -256,6 +285,7 @@ async def test_current_actor_company_membership_and_role(db):
     await _grant(db, await _plus(db, own))
     await _grant(db, await _plus(db, rival))
     issued = await _issue(db, own, VACANCIES)
+    spare = await _issue(db, own, VACANCIES)
     async with service(db, member) as api:
         with pytest.raises(ClientApiForbidden):
             await api.list_keys(member, owner_id=own.company_id)
@@ -275,7 +305,12 @@ async def test_current_actor_company_membership_and_role(db):
     with pytest.raises(ClientApiForbidden):
         await _read(db, issued, VACANCIES)
     async with service(db, own) as api:
-        assert await api.list_keys(own, owner_id=own.company_id) == (issued.key,)
+        assert set(await api.list_keys(own, owner_id=own.company_id)) == {issued.key, spare.key}
+        await api.revoke(own, owner_id=own.company_id, key_id=spare.key.id)
+        assert any(
+            key.id == spare.key.id and key.revoked_at is not None
+            for key in await api.list_keys(own, owner_id=own.company_id)
+        )
     await _owner_sql(
         "UPDATE employer_companies SET status = 'approved' WHERE id = :id", id=own.company_id
     )

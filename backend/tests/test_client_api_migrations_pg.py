@@ -65,8 +65,9 @@ async def test_d_empty_and_populated_upgrade_downgrade_restore():
         await _sql(
             engine,
             """
-            INSERT INTO users (id, email, password_hash, role, is_active)
-            VALUES (:actor, 'd-migration@example.test', 'synthetic', 'candidate', true)
+            INSERT INTO users
+              (id, email, password_hash, role, is_superadmin, is_active, email_verified)
+            VALUES (:actor, 'd-migration@example.test', 'synthetic', 'candidate', false, true, true)
             """,
             actor=actor,
         )
@@ -80,9 +81,9 @@ async def test_d_empty_and_populated_upgrade_downgrade_restore():
             engine,
             """
             INSERT INTO vacancies
-              (id, company_id, title, grade, work_format, salary_min, salary_max, status,
-               first_publication_pending)
-            VALUES (:id, :company, 'Synthetic historic vacancy', 'middle', 'remote', 1, 2,
+              (id, company_id, title, description, grade, work_format, salary_min, salary_max,
+               status, first_publication_pending)
+            VALUES (:id, :company, 'Synthetic historic vacancy', '', 'middle', 'remote', 1, 2,
                     'draft', true)
             """,
             id=vacancy,
@@ -92,7 +93,7 @@ async def test_d_empty_and_populated_upgrade_downgrade_restore():
             engine,
             """
             INSERT INTO candidate_profiles (id, user_id, anon_id, verification_tier, is_hidden)
-            VALUES (:id, :actor, :anon, 'self', false)
+            VALUES (:id, :actor, :anon, 'self_declared', false)
             """,
             id=profile,
             actor=actor,
@@ -103,9 +104,9 @@ async def test_d_empty_and_populated_upgrade_downgrade_restore():
             """
             INSERT INTO applications
               (id, company_id, profile_id, vacancy_id, direction, status, company_name, title,
-               grade, work_format, salary_min, salary_max, expires_at)
+               description, grade, work_format, salary_min, salary_max, message, expires_at)
             VALUES (:id, :company, :profile, :vacancy, 'response', 'accepted', 'Synthetic',
-                    'Synthetic historic application', 'middle', 'remote', 1, 2, now())
+                    'Synthetic historic application', '', 'middle', 'remote', 1, 2, '', now())
             """,
             id=application,
             company=company,
