@@ -282,6 +282,9 @@ async def test_onboarding_domain_records_and_idempotent_ui_mark(db: Database):
             select(func.count()).select_from(SectionView).where(SectionView.section == "vacancies")
         )
         assert await session.scalar(marks_count) == 1
+        assert await service.patch_onboarding(OnboardingPatch(action="skip")) == (
+            historical.model_copy(update={"status": "skipped"})
+        )
         completed = await _record_onboarding(
             service, "application_answer_opened", world.response_id
         )
@@ -440,6 +443,226 @@ async def test_copy_confirmation_requires_a_public_vacancy_and_current_membershi
         assert "vacancy_link_copied" not in _done(
             await AccountExperienceService(session, moved).get_onboarding()
         )
+
+
+async def _publish_onboarding_vacancy(db: Database, world: World) -> None:
+    async with _session(db, world.employer) as session:
+        await session.execute(
+            update(Vacancy)
+            .where(Vacancy.id == world.vacancy_id)
+            .values(status=VacancyStatus.ACTIVE, expires_at=datetime.now(UTC) + timedelta(days=1))
+        )
+        await session.commit()
+
+
+async def _wait_for_db_lock(observer: AsyncSession, waiting_pid: int, blocking_pid: int) -> None:
+    async with asyncio.timeout(5):
+        while blocking_pid not in await observer.scalar(
+            text("SELECT pg_blocking_pids(:pid)"), {"pid": waiting_pid}
+        ):
+            await asyncio.sleep(0.01)
+
+
+@pytest.mark.skipif(not POSTGRES_URL, reason="requires concurrent PostgreSQL writers")
+@pytest.mark.parametrize("action", ["vacancy_link_copied", "application_answer_opened"])
+async def test_concurrent_onboarding_confirmations_keep_one_fact(
+    db: Database, monkeypatch: pytest.MonkeyPatch, action: str
+):
+    world = await _seed_world(db)
+    if action == "vacancy_link_copied":
+        await _publish_onboarding_vacancy(db, world)
+        actor, source_id = world.employer, world.vacancy_id
+    else:
+        actor, source_id = world.candidate, world.response_id
+
+    async with (
+        _session(db, actor) as first,
+        _session(db, actor) as second,
+        _session(db, actor) as observer,
+    ):
+        first_pid = await first.scalar(text("SELECT pg_backend_pid()"))
+        second_pid = await second.scalar(text("SELECT pg_backend_pid()"))
+        first_ready, release = asyncio.Event(), asyncio.Event()
+        original_commit = first.commit
+
+        async def commit_when_released() -> None:
+            first_ready.set()
+            await release.wait()
+            await original_commit()
+
+        monkeypatch.setattr(first, "commit", commit_when_released)
+        async with asyncio.TaskGroup() as tasks:
+            initial = tasks.create_task(
+                _record_onboarding(AccountExperienceService(first, actor), action, source_id)
+            )
+            try:
+                await asyncio.wait_for(first_ready.wait(), timeout=5)
+                repeated = tasks.create_task(
+                    _record_onboarding(AccountExperienceService(second, actor), action, source_id)
+                )
+                await _wait_for_db_lock(observer, second_pid, first_pid)
+            finally:
+                release.set()
+
+        assert initial.result() == repeated.result()
+        assert action in _done(initial.result())
+        assert await observer.scalar(select(func.count()).select_from(AccountOnboardingEvent)) == 1
+
+
+@pytest.mark.skipif(not POSTGRES_URL, reason="requires PostgreSQL row locks")
+@pytest.mark.parametrize("action", ["vacancy_link_copied", "application_answer_opened"])
+async def test_onboarding_confirmation_uses_source_after_waiting_for_concurrent_edit(
+    db: Database, action: str
+):
+    world = await _seed_world(db)
+    if action == "vacancy_link_copied":
+        await _publish_onboarding_vacancy(db, world)
+        actor, source_id = world.employer, world.vacancy_id
+        invalidate = (
+            update(Vacancy).where(Vacancy.id == source_id).values(status=VacancyStatus.CLOSED)
+        )
+    else:
+        actor, source_id = world.candidate, world.response_id
+        invalidate = (
+            update(Application).where(Application.id == source_id).values(responded_at=None)
+        )
+
+    async with (
+        _session(db, actor) as writer,
+        _session(db, actor) as recorder,
+        _session(db, actor) as observer,
+    ):
+        writer_pid = await writer.scalar(text("SELECT pg_backend_pid()"))
+        recorder_pid = await recorder.scalar(text("SELECT pg_backend_pid()"))
+        await writer.execute(invalidate)
+
+        async def record() -> None:
+            with pytest.raises(NotFoundError):
+                await _record_onboarding(
+                    AccountExperienceService(recorder, actor), action, source_id
+                )
+
+        async with asyncio.TaskGroup() as tasks:
+            tasks.create_task(record())
+            try:
+                await _wait_for_db_lock(observer, recorder_pid, writer_pid)
+            finally:
+                await writer.commit()
+        assert await observer.scalar(select(func.count()).select_from(AccountOnboardingEvent)) == 0
+
+
+@pytest.mark.skipif(not POSTGRES_URL, reason="requires PostgreSQL row locks")
+async def test_onboarding_holds_validated_vacancy_until_confirmation_commits(
+    db: Database, monkeypatch: pytest.MonkeyPatch
+):
+    world = await _seed_world(db)
+    await _publish_onboarding_vacancy(db, world)
+    actor = world.employer
+    async with (
+        _session(db, actor) as recorder,
+        _session(db, actor) as writer,
+        _session(db, actor) as observer,
+    ):
+        recorder_pid = await recorder.scalar(text("SELECT pg_backend_pid()"))
+        writer_pid = await writer.scalar(text("SELECT pg_backend_pid()"))
+        source_checked, release = asyncio.Event(), asyncio.Event()
+        original_execute = recorder.execute
+
+        async def hold_before_insert(statement, *args, **kwargs):
+            if statement.is_insert:
+                source_checked.set()
+                await release.wait()
+            return await original_execute(statement, *args, **kwargs)
+
+        async def close_vacancy() -> None:
+            await writer.execute(
+                update(Vacancy)
+                .where(Vacancy.id == world.vacancy_id)
+                .values(status=VacancyStatus.CLOSED)
+            )
+            await writer.commit()
+
+        monkeypatch.setattr(recorder, "execute", hold_before_insert)
+        async with asyncio.TaskGroup() as tasks:
+            confirmed = tasks.create_task(
+                _record_onboarding(
+                    AccountExperienceService(recorder, actor),
+                    "vacancy_link_copied",
+                    world.vacancy_id,
+                )
+            )
+            try:
+                await asyncio.wait_for(source_checked.wait(), timeout=5)
+                tasks.create_task(close_vacancy())
+                await _wait_for_db_lock(observer, writer_pid, recorder_pid)
+                assert await observer.scalar(select(AccountOnboardingEvent.id)) is None
+            finally:
+                release.set()
+
+        assert "vacancy_link_copied" in _done(confirmed.result())
+        assert await observer.scalar(
+            select(Vacancy.status).where(Vacancy.id == world.vacancy_id)
+        ) == (VacancyStatus.CLOSED)
+
+
+@pytest.mark.skipif(not POSTGRES_URL, reason="requires PostgreSQL RLS")
+async def test_onboarding_event_rls_limits_account_role_and_current_company(db: Database):
+    world = await _seed_world(db)
+    await _publish_onboarding_vacancy(db, world)
+    for actor, action, source_id in (
+        (world.candidate, "application_answer_opened", world.response_id),
+        (world.employer, "vacancy_link_copied", world.vacancy_id),
+    ):
+        async with _session(db, actor) as session:
+            assert (
+                await session.scalar(
+                    text(
+                        "SELECT rolsuper OR rolbypassrls FROM pg_roles WHERE rolname = current_user"
+                    )
+                )
+                is False
+            )
+            await _record_onboarding(AccountExperienceService(session, actor), action, source_id)
+            assert list(await session.scalars(select(AccountOnboardingEvent.action))) == [action]
+
+    wrong_role = Principal(world.employer.user_id, UserRole.CANDIDATE)
+    admin_context = Principal(world.employer.user_id, UserRole.ADMIN, is_superadmin=True)
+    for restricted in (
+        world.other_candidate,
+        world.colleague,
+        world.other_employer,
+        wrong_role,
+        admin_context,
+    ):
+        async with _session(db, restricted) as session:
+            assert list(await session.scalars(select(AccountOnboardingEvent.id))) == []
+
+    async with _session(db, world.employer) as session:
+        copy = insert(AccountOnboardingEvent).values(action="vacancy_link_copied")
+        for user_id, company_id in (
+            (world.colleague.user_id, world.employer.company_id),
+            (world.employer.user_id, world.other_employer.company_id),
+        ):
+            with pytest.raises(DBAPIError) as denied:
+                await session.execute(copy.values(user_id=user_id, company_id=company_id))
+            assert denied.value.orig.sqlstate == "42501"
+            await session.rollback()
+        await session.execute(
+            update(CompanyMember)
+            .where(CompanyMember.user_id == world.employer.user_id)
+            .values(company_id=world.other_employer.company_id)
+        )
+        await session.commit()
+        assert list(await session.scalars(select(AccountOnboardingEvent.id))) == []
+
+    async with _session(db, wrong_role) as session:
+        with pytest.raises(DBAPIError) as denied:
+            await session.execute(
+                copy.values(
+                    user_id=world.employer.user_id, company_id=world.other_employer.company_id
+                )
+            )
+        assert denied.value.orig.sqlstate == "42501"
 
 
 @pytest.mark.parametrize("role", [UserRole.ADMIN, UserRole.EMPLOYER])
