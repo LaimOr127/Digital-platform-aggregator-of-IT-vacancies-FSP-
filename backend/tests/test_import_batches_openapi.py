@@ -13,6 +13,7 @@ from app.api.v1.import_batches import get_batch_operations
 from app.core import totp
 from app.core.errors import WrongPasswordError
 from app.models.enums import UserRole
+from app.schemas.candidate import ProfileUpdateIn
 from app.schemas.external_identity import (
     ExternalChallengeOut,
     ExternalFlowDenied,
@@ -27,6 +28,7 @@ from app.schemas.import_batches import (
     ProfileVersionConflict,
 )
 from app.services.auth import AuthService, MfaChallenge, TokenPair
+from app.services.candidates import CandidateService
 from tests.helpers import PASSWORD, bearer, new_admin, register_candidate, register_employer
 
 API = "/api/v1"
@@ -496,6 +498,41 @@ async def test_partial_batch_retry_read_and_apply_replay(client, app):
         headers=apply_headers,
     )
     assert res.status_code == 409 and res.json()["error"]["code"] == "idempotency_conflict"
+
+
+async def test_apply_receipt_for_grade_and_specialization(client, app):
+    headers = {**bearer(await register_candidate(client)), "Idempotency-Key": "apply-category"}
+    batch_id = uuid4()
+    options = {uuid4(): ("grade", "middle"), uuid4(): ("specialization", "backend")}
+
+    def batch_operations(session, principal, cipher):
+        profiles = CandidateService(session, principal, cipher)
+
+        async def apply(batch, data, key):
+            changes = {}
+            for selection in data.selections:
+                field, value = options[selection.option_id]
+                assert field == selection.field
+                changes[field] = value
+            await profiles.update_profile(ProfileUpdateIn.model_validate(changes))
+            return {"batch_id": batch, "profile_version": "1", "changed_fields": list(changes)}
+
+        return Mock(apply=apply)
+
+    app.state.import_batch_operations = batch_operations
+    payload = {
+        "expected_profile_version": "0",
+        "expected_batch_version": "1",
+        "selections": [
+            {"field": field, "option_id": str(option)} for option, (field, _) in options.items()
+        ],
+    }
+    response = await client.post(f"{BATCH}/{batch_id}/apply", headers=headers, json=payload)
+    assert response.status_code == 200
+    assert set(response.json()["changed_fields"]) == {"grade", "specialization"}
+    profile = await client.get(API + "/candidate/profile", headers=headers)
+    assert profile.status_code == 200
+    assert (profile.json()["grade"], profile.json()["specialization"]) == ("middle", "backend")
 
 
 async def test_current_password_is_private_to_authenticated_link_start(client, app, caplog):

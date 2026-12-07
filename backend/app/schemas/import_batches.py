@@ -25,6 +25,7 @@ ProfileField = Literal[
     "contacts.phone",
     "contacts.telegram",
 ]
+ImportField = ProfileField | Literal["grade", "specialization"]
 FieldValue = str | bool | int | float | list[str]
 
 
@@ -101,7 +102,7 @@ class ImportVariantOut(ImportDTO):
 
 
 class ImportFieldOut(ImportDTO):
-    field: ProfileField | Literal["grade", "specialization"]
+    field: ImportField
     locked: bool
     current_value: FieldValue | None
     current_source: SourceKind | Literal["manual"] | None
@@ -136,7 +137,7 @@ class ImportBatchOut(ImportDTO):
 
 
 class ImportSelection(ImportDTO):
-    field: ProfileField | Literal["grade", "specialization"]
+    field: ImportField
     option_id: UUID
 
 
@@ -165,7 +166,7 @@ class ImportApplyOut(ImportDTO):
 
     batch_id: UUID
     profile_version: Version
-    changed_fields: list[ProfileField]
+    changed_fields: list[ImportField]
 
 
 class ImportConflict(ImportDTO):
