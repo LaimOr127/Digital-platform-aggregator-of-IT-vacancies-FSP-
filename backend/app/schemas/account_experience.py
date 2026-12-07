@@ -2,6 +2,7 @@
 
 from functools import cache
 from typing import Annotated, Literal
+from uuid import UUID
 from zoneinfo import available_timezones
 
 from pydantic import MISSING, AfterValidator, BaseModel, ConfigDict, Field
@@ -103,8 +104,10 @@ OnboardingStepId = Literal[
     "vacancies_opened",
     "application_sent",
     "application_answered",
+    "application_answer_opened",
     "vacancy_created",
     "vacancy_published",
+    "vacancy_link_copied",
     "application_received",
     "applications_opened",
     "interview_proposed",
@@ -126,3 +129,22 @@ class OnboardingPatch(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     action: Literal["skip", "resume"]
+
+
+class VacancyLinkCopiedIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    action: Literal["vacancy_link_copied"]
+    source_id: UUID = Field(description="UUID опубликованной вакансии текущей компании.")
+
+
+class ApplicationAnswerOpenedIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    action: Literal["application_answer_opened"]
+    source_id: UUID = Field(description="UUID своего отклика, на который получен ответ.")
+
+
+OnboardingEventIn = Annotated[
+    VacancyLinkCopiedIn | ApplicationAnswerOpenedIn, Field(discriminator="action")
+]
