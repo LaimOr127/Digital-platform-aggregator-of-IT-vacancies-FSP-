@@ -79,6 +79,7 @@ class EmployerApplicationService:
             profile_id=profile.id,
             vacancy_id=data.vacancy_id,
             created_by=self.principal.user_id,
+            is_itmatch_native=True,
             company_name=company.name,
             title=data.title.strip(),
             description=data.description.strip(),

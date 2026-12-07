@@ -78,6 +78,7 @@ class EmployerService:
             company_id=self.company_id,
             created_by=self.principal.user_id,
             first_publication_pending=True,
+            is_itmatch_native=True,
             **data.model_dump(exclude={"skills", "work_format", "work_formats"}),
             work_format=formats[0],
             work_formats=[format.value for format in formats],

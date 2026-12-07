@@ -9,6 +9,7 @@ from app.models.audit import AuditLog
 from app.models.base import Base
 from app.models.candidate import CandidateProfile, Skill, profile_skills
 from app.models.category import Category, candidate_categories
+from app.models.client_api import ClientApiDailyUsage, ClientApiEntitlement, ClientApiKey
 from app.models.commercial import (
     CommercialCheckout,
     CommercialDelivery,
@@ -52,6 +53,9 @@ __all__ = [
     "Base",
     "CandidateProfile",
     "Category",
+    "ClientApiDailyUsage",
+    "ClientApiEntitlement",
+    "ClientApiKey",
     "CommercialCheckout",
     "CommercialDelivery",
     "CommercialPlanVersion",

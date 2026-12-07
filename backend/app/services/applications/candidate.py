@@ -106,6 +106,7 @@ class CandidateApplicationService:
             profile_id=profile.id,
             vacancy_id=vacancy.id,
             created_by=self.principal.user_id,
+            is_itmatch_native=True,
             company_name=company.name,
             title=vacancy.title,
             description=vacancy.description,
