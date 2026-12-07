@@ -5,18 +5,18 @@ import sys
 import uuid
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import NamedTuple
 
 import pytest
 from httpx import AsyncClient
-from pydantic import ValidationError
+from pydantic import TypeAdapter, ValidationError
 from sqlalchemy import String, func, insert, select, text, update
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
 
-from app.core.errors import ForbiddenError
+from app.core.errors import ForbiddenError, NotFoundError
 from app.db.session import SYSTEM_ROLE, Database, set_rls_context
 from app.models import (
     AccountOnboarding,
@@ -30,6 +30,7 @@ from app.models import (
     User,
     Vacancy,
 )
+from app.models.account_experience import AccountOnboardingEvent
 from app.models.enums import (
     ApplicationDirection,
     ApplicationStatus,
@@ -80,6 +81,9 @@ class World:
     employer: Principal
     colleague: Principal
     other_employer: Principal
+    vacancy_id: uuid.UUID
+    response_id: uuid.UUID
+    invitation_id: uuid.UUID
 
 
 async def _seed_world(db: Database) -> World:
@@ -180,7 +184,16 @@ async def _seed_world(db: Database) -> World:
                 )
             )
         await session.commit()
-    return World(candidate, other_candidate, employer, colleague, other_employer)
+    return World(
+        candidate,
+        other_candidate,
+        employer,
+        colleague,
+        other_employer,
+        vacancy_id,
+        response.id,
+        invitation.id,
+    )
 
 
 def _done(progress: OnboardingOut) -> set[str]:
@@ -258,15 +271,26 @@ async def test_onboarding_domain_records_and_idempotent_ui_mark(db: Database):
         await marks.mark("applications")
         assert await service.get_onboarding() == progress
         await marks.mark("vacancies")
-        completed = await service.get_onboarding()
+        historical = await service.get_onboarding()
         await marks.mark("vacancies")
-        assert await service.get_onboarding() == completed
-        assert completed.status == "completed"
-        assert _done(completed) == _done(progress) | {"vacancies_opened"}
+        assert await service.get_onboarding() == historical
+        assert historical.status == "active"
+        assert _done(historical) == _done(progress) | {"vacancies_opened"}
+        assert historical.steps[-1].id == "application_answer_opened"
+        assert not historical.steps[-1].completed
         marks_count = (
             select(func.count()).select_from(SectionView).where(SectionView.section == "vacancies")
         )
         assert await session.scalar(marks_count) == 1
+        completed = await _record_onboarding(
+            service, "application_answer_opened", world.response_id
+        )
+        assert completed.status == "completed"
+        assert _done(completed) == _done(historical) | {"application_answer_opened"}
+        assert (
+            await _record_onboarding(service, "application_answer_opened", world.response_id)
+            == completed
+        )
         assert await service.patch_onboarding(OnboardingPatch(action="skip")) == completed
 
     async with _session(db, world.other_candidate) as session:
@@ -282,7 +306,20 @@ async def test_onboarding_domain_records_and_idempotent_ui_mark(db: Database):
             .values(published_by=world.employer.user_id)
         )
         await SeenMarks(session, world.employer.user_id).mark("applications")
-        assert (await service.get_onboarding()).status == "completed"
+        historical = await service.get_onboarding()
+        assert historical.status == "active"
+        assert "vacancy_link_copied" not in _done(historical)
+        with pytest.raises(NotFoundError):
+            await _record_onboarding(service, "vacancy_link_copied", world.vacancy_id)
+        await session.execute(
+            update(Vacancy)
+            .where(Vacancy.id == world.vacancy_id)
+            .values(status=VacancyStatus.ACTIVE, expires_at=datetime.now(UTC) + timedelta(days=1))
+        )
+        await session.commit()
+        completed = await _record_onboarding(service, "vacancy_link_copied", world.vacancy_id)
+        assert completed.status == "completed"
+        assert _done(completed) == _done(historical) | {"vacancy_link_copied"}
     async with _session(db, world.colleague) as session:
         service = AccountExperienceService(session, world.colleague)
         assert _done(await service.get_onboarding()) == {
@@ -303,6 +340,108 @@ async def test_onboarding_domain_records_and_idempotent_ui_mark(db: Database):
         OnboardingPatch.model_validate({"action": "application_sent"})
 
 
+async def _record_onboarding(
+    service: AccountExperienceService, action: str, source_id: uuid.UUID
+) -> OnboardingOut:
+    from app.schemas.account_experience import OnboardingEventIn
+
+    event = TypeAdapter(OnboardingEventIn).validate_python(
+        {"action": action, "source_id": source_id}
+    )
+    return await service.record_onboarding_event(event)
+
+
+async def test_answer_confirmation_requires_an_answer_to_the_candidates_own_response(db: Database):
+    world = await _seed_world(db)
+    async with _session(db, world.other_candidate) as session:
+        service = AccountExperienceService(session, world.other_candidate)
+        for source_id in (world.invitation_id, world.response_id, uuid.uuid4()):
+            with pytest.raises(NotFoundError):
+                await _record_onboarding(service, "application_answer_opened", source_id)
+
+    async with _session(db, world.candidate) as session:
+        service = AccountExperienceService(session, world.candidate)
+        response = update(Application).where(Application.id == world.response_id)
+        for status, responded_at in (
+            (ApplicationStatus.ACCEPTED, None),
+            (ApplicationStatus.VIEWED, datetime.now(UTC)),
+        ):
+            await session.execute(response.values(status=status, responded_at=responded_at))
+            await session.commit()
+            with pytest.raises(NotFoundError):
+                await _record_onboarding(service, "application_answer_opened", world.response_id)
+        assert await session.scalar(select(func.count()).select_from(AccountOnboardingEvent)) == 0
+
+        await session.execute(
+            response.values(status=ApplicationStatus.DECLINED, responded_at=datetime.now(UTC))
+        )
+        await session.commit()
+        assert "application_answer_opened" in _done(
+            await _record_onboarding(service, "application_answer_opened", world.response_id)
+        )
+
+
+async def test_copy_confirmation_requires_a_public_vacancy_and_current_membership(db: Database):
+    world = await _seed_world(db)
+    future = datetime.now(UTC) + timedelta(days=1)
+    async with _session(db, world.employer) as session:
+        service = AccountExperienceService(session, world.employer)
+        vacancy = update(Vacancy).where(Vacancy.id == world.vacancy_id)
+        for status, expiration in (
+            (VacancyStatus.DRAFT, future),
+            (VacancyStatus.BLOCKED, future),
+            (VacancyStatus.ACTIVE, datetime.now(UTC) - timedelta(days=1)),
+        ):
+            await session.execute(vacancy.values(status=status, expires_at=expiration))
+            await session.commit()
+            with pytest.raises(NotFoundError):
+                await _record_onboarding(service, "vacancy_link_copied", world.vacancy_id)
+        await session.execute(vacancy.values(status=VacancyStatus.ACTIVE, expires_at=future))
+        company = update(EmployerCompany).where(EmployerCompany.id == world.employer.company_id)
+        await session.execute(company.values(status=CompanyStatus.BLOCKED))
+        await session.commit()
+        with pytest.raises(NotFoundError):
+            await _record_onboarding(service, "vacancy_link_copied", world.vacancy_id)
+        await session.execute(company.values(status=CompanyStatus.APPROVED))
+        await session.commit()
+
+    async with _session(db, world.other_employer) as session:
+        service = AccountExperienceService(session, world.other_employer)
+        with pytest.raises(NotFoundError):
+            await _record_onboarding(service, "vacancy_link_copied", world.vacancy_id)
+        with pytest.raises(ForbiddenError):
+            await _record_onboarding(service, "application_answer_opened", world.response_id)
+
+    async with _session(db, world.colleague) as session:
+        service = AccountExperienceService(session, world.colleague)
+        copied = await _record_onboarding(service, "vacancy_link_copied", world.vacancy_id)
+        assert "vacancy_link_copied" in _done(copied)
+        assert await _record_onboarding(service, "vacancy_link_copied", world.vacancy_id) == copied
+    async with _session(db, world.employer) as session:
+        service = AccountExperienceService(session, world.employer)
+        assert "vacancy_link_copied" not in _done(await service.get_onboarding())
+
+    new_company_id = world.other_employer.company_id
+    async with _session(db, world.colleague) as session:
+        await session.execute(
+            update(CompanyMember)
+            .where(CompanyMember.user_id == world.colleague.user_id)
+            .values(company_id=new_company_id)
+        )
+        await session.commit()
+        with pytest.raises(ForbiddenError):
+            await _record_onboarding(
+                AccountExperienceService(session, world.colleague),
+                "vacancy_link_copied",
+                world.vacancy_id,
+            )
+    moved = Principal(world.colleague.user_id, UserRole.EMPLOYER, company_id=new_company_id)
+    async with _session(db, moved) as session:
+        assert "vacancy_link_copied" not in _done(
+            await AccountExperienceService(session, moved).get_onboarding()
+        )
+
+
 @pytest.mark.parametrize("role", [UserRole.ADMIN, UserRole.EMPLOYER])
 async def test_onboarding_requires_candidate_or_employer_member(db: Database, role: UserRole):
     async with db.sessionmaker() as setup:
@@ -314,6 +453,9 @@ async def test_onboarding_requires_candidate_or_employer_member(db: Database, ro
             await service.get_onboarding()
         with pytest.raises(ForbiddenError):
             await service.patch_onboarding(OnboardingPatch(action="resume"))
+        for action in ("vacancy_link_copied", "application_answer_opened"):
+            with pytest.raises(ForbiddenError):
+                await _record_onboarding(service, action, uuid.uuid4())
         assert (await service.patch_preferences(PreferencesPatch(currency="EUR"))).currency == "EUR"
 
 
@@ -552,8 +694,9 @@ async def test_account_experience_migration_round_trip_preserves_previous_rows(d
         assert await historical_rows() == before
         async with _session(db, world.candidate) as session:
             service = AccountExperienceService(session, world.candidate)
-            assert (await service.get_onboarding()).status == "completed"
-            await service.patch_onboarding(OnboardingPatch(action="skip"))
+            session.add(
+                AccountOnboarding(user_id=world.candidate.user_id, role="candidate", skipped=True)
+            )
             await service.patch_preferences(PreferencesPatch(locale="en"))
         async with owner.connect() as connection:
             for model in (AccountPreferences, AccountOnboarding):

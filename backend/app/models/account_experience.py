@@ -1,10 +1,10 @@
 import uuid
 from typing import Literal
 
-from sqlalchemy import CheckConstraint, ForeignKey, String, false
+from sqlalchemy import CheckConstraint, ForeignKey, Index, String, false, text
 from sqlalchemy.orm import Mapped, mapped_column
 
-from app.models.base import Base
+from app.models.base import Base, IdMixin
 
 type AccountLocale = Literal["ru", "en"]
 
@@ -39,3 +39,37 @@ class AccountOnboarding(Base):
     )
     role: Mapped[str] = mapped_column(String(32), primary_key=True)
     skipped: Mapped[bool] = mapped_column(server_default=false())
+
+
+class AccountOnboardingEvent(IdMixin, Base):
+    __tablename__ = "account_onboarding_events"
+    __table_args__ = (
+        CheckConstraint(
+            "(action = 'application_answer_opened' AND company_id IS NULL) OR "
+            "(action = 'vacancy_link_copied' AND company_id IS NOT NULL)",
+            name="action_scope",
+        ),
+        Index(
+            "uq_account_onboarding_events_candidate",
+            "user_id",
+            "action",
+            unique=True,
+            postgresql_where=text("company_id IS NULL"),
+            sqlite_where=text("company_id IS NULL"),
+        ),
+        Index(
+            "uq_account_onboarding_events_employer",
+            "company_id",
+            "user_id",
+            "action",
+            unique=True,
+            postgresql_where=text("company_id IS NOT NULL"),
+            sqlite_where=text("company_id IS NOT NULL"),
+        ),
+    )
+
+    user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
+    action: Mapped[str] = mapped_column(String(32))
+    company_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("employer_companies.id", ondelete="CASCADE")
+    )

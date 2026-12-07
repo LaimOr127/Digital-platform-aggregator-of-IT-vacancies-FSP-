@@ -7,26 +7,38 @@ from collections.abc import Collection
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Literal
 
-from sqlalchemy import case, func, or_, select
+from sqlalchemy import Select, case, func, or_, select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.sql.selectable import Exists
 
+from app.core.errors import ForbiddenError, NotFoundError, UnauthorizedError
 from app.models import (
     AccountOnboarding,
     AccountPreferences,
     Application,
     CandidateProfile,
+    CompanyMember,
+    EmployerCompany,
     Interview,
     SectionView,
+    User,
     Vacancy,
 )
-from app.models.account_experience import DEFAULT_CURRENCY, DEFAULT_TIMEZONE, AccountLocale
+from app.models.account_experience import (
+    DEFAULT_CURRENCY,
+    DEFAULT_TIMEZONE,
+    AccountLocale,
+    AccountOnboardingEvent,
+)
 from app.models.enums import ApplicationDirection, ApplicationStatus, UserRole
+from app.repositories.vacancies import PublishedVacancyRepository
 from app.services.access import Action, Principal, policy
 
 if TYPE_CHECKING:
     from app.schemas.account_experience import (
+        OnboardingEventIn,
         OnboardingOut,
         OnboardingPatch,
         OnboardingStepId,
@@ -199,6 +211,79 @@ class AccountExperienceService:
             raise
         return progress
 
+    async def record_onboarding_event(self, data: OnboardingEventIn) -> OnboardingOut:
+        copy_link = data.action == "vacancy_link_copied"
+        policy.ensure(
+            self.principal, Action.COMPANY_READ_OWN if copy_link else Action.PROFILE_MANAGE_OWN
+        )
+        user_id = self.principal.user_id
+        company_id = self.principal.company_id if copy_link else None
+        try:
+            # Keep authorization and the source valid until the confirmation commits.
+            account = select(User.role).where(User.id == user_id, User.is_active)
+            current_role = await self.session.scalar(account.with_for_update(read=True))
+            if current_role is None:
+                raise UnauthorizedError("authentication required")
+            if current_role != self.principal.role:
+                raise ForbiddenError("access denied")
+            if copy_link:
+                await self._require_published_vacancy(data.source_id, company_id)
+            else:
+                await self._require_answered_application(data.source_id)
+
+            insert = (
+                pg_insert if self.session.get_bind().dialect.name == "postgresql" else sqlite_insert
+            )
+            statement = insert(AccountOnboardingEvent).values(
+                user_id=user_id, action=data.action, company_id=company_id
+            )
+            await self.session.execute(statement.on_conflict_do_nothing())
+            progress = await self.get_onboarding()
+            await self.session.commit()
+        except Exception:
+            await self.session.rollback()
+            raise
+        return progress
+
+    def _membership(self, company_id: uuid.UUID | None) -> Select[tuple[uuid.UUID]]:
+        return select(CompanyMember.id).where(
+            CompanyMember.user_id == self.principal.user_id, CompanyMember.company_id == company_id
+        )
+
+    async def _require_published_vacancy(
+        self, source_id: uuid.UUID, company_id: uuid.UUID | None
+    ) -> None:
+        company = select(EmployerCompany.id).where(EmployerCompany.id == company_id)
+        await self.session.scalar(company.with_for_update(read=True))
+        membership = self._membership(company_id).with_for_update(read=True)
+        if await self.session.scalar(membership) is None:
+            raise ForbiddenError("access denied")
+
+        own_vacancy = (Vacancy.id == source_id, Vacancy.company_id == company_id)
+        source = select(Vacancy.id).where(*own_vacancy).with_for_update(read=True)
+        board = PublishedVacancyRepository(self.session)
+        if await self.session.scalar(source) is None or await board.first(*own_vacancy) is None:
+            raise NotFoundError("published vacancy not found")
+
+    async def _require_answered_application(self, source_id: uuid.UUID) -> None:
+        profile = select(CandidateProfile.id).where(
+            CandidateProfile.user_id == self.principal.user_id
+        )
+        profile_id = await self.session.scalar(profile.with_for_update(read=True))
+        source = _RESPONSES.where(
+            Application.id == source_id, Application.profile_id == profile_id, *_ANSWERED
+        ).with_for_update(read=True)
+        if profile_id is None or await self.session.scalar(source) is None:
+            raise NotFoundError("answered application not found")
+
+    def _event_exists(self, action: str, company_id: uuid.UUID | None = None) -> Exists:
+        event = select(AccountOnboardingEvent.id).where(
+            AccountOnboardingEvent.user_id == self.principal.user_id,
+            AccountOnboardingEvent.action == action,
+            AccountOnboardingEvent.company_id == company_id,
+        )
+        return event.exists()
+
     async def _candidate_steps(self, seen: bool) -> list[tuple[OnboardingStepId, bool]]:
         profile = select(CandidateProfile.id).where(
             CandidateProfile.user_id == self.principal.user_id
@@ -207,12 +292,13 @@ class AccountExperienceService:
             CandidateProfile.grade.is_not(None)
         )
         responses = _RESPONSES.where(Application.profile_id == profile.scalar_subquery())
-        title_value, sent, answered = (
+        title_value, sent, answered, answer_opened = (
             await self.session.execute(
                 select(
                     title.scalar_subquery(),
                     responses.exists(),
                     responses.where(*_ANSWERED).exists(),
+                    self._event_exists("application_answer_opened"),
                 )
             )
         ).one()
@@ -221,6 +307,7 @@ class AccountExperienceService:
             ("vacancies_opened", seen),
             ("application_sent", sent),
             ("application_answered", answered),
+            ("application_answer_opened", answer_opened),
         ]
 
     async def _employer_steps(self, seen: bool) -> list[tuple[OnboardingStepId, bool]]:
@@ -237,11 +324,13 @@ class AccountExperienceService:
             Interview.created_by == user_id,
             func.json_array_length(Interview.slots) > 0,
         )
-        created, published, received, answered, proposed = (
+        created, published, link_copied, received, answered, proposed = (
             await self.session.execute(
                 select(
                     vacancies.exists(),
                     publications.exists(),
+                    self._membership(company_id).exists()
+                    & self._event_exists("vacancy_link_copied", company_id),
                     responses.exists(),
                     responses.where(*_ANSWERED).exists(),
                     interviews.exists(),
@@ -251,6 +340,7 @@ class AccountExperienceService:
         return [
             ("vacancy_created", created),
             ("vacancy_published", published),
+            ("vacancy_link_copied", link_copied),
             ("application_received", received),
             ("applications_opened", seen),
             ("application_answered", answered),
