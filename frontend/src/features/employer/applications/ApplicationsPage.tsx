@@ -49,7 +49,7 @@ export function ApplicationsPage() {
         title="Приглашения и отклики"
         text="Статусы: отправлено → просмотрено → принято или отклонено. Контакты кандидата откроются, когда он примет приглашение или откликнется сам."
       />
-      <div className="mb-6 flex flex-wrap items-start gap-x-6 gap-y-4">
+      <div className="mb-6 flex flex-wrap items-end gap-x-6 gap-y-4">
         <Segmented label="Вид обращений" value={tab} options={TABS} onChange={setTab} />
         {tab === "response" && <VacancyFilter value={vacancyId} onChange={setVacancyId} />}
       </div>
@@ -132,10 +132,10 @@ function Row({ item, onWithdraw, onAccept, onDecline, onSchedule }: RowProps) {
     ? `Кандидат #${candidate.anon_id.slice(0, 6).toUpperCase()}`
     : "Кандидат скрыл профиль из каталога";
   return (
-    <article className="rounded-2xl border border-line bg-surface p-5">
-      <div className="flex items-start justify-between gap-3">
-        <div className="min-w-0 flex-1">
-          <h3 className="font-semibold">{item.title}</h3>
+    <article className="rounded-xl border border-line bg-surface p-5">
+      <div className="flex flex-wrap items-start justify-between gap-3 sm:flex-nowrap">
+        <div className="min-w-0 grow sm:flex-1">
+          <h3 className="break-words text-lg font-semibold">{item.title}</h3>
           <p className="mt-1 text-sm text-muted">{who}</p>
         </div>
         <Badge tone={applicationTone[item.status]}>{labels.applicationStatus[item.status]}</Badge>

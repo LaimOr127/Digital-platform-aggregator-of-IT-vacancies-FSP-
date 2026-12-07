@@ -1,6 +1,6 @@
 // Оболочка кабинетов: шапка с разделом, пользователем и выходом; контент с плавным появлением.
 import { LogOut } from "lucide-react";
-import { motion } from "motion/react";
+import { motion, useReducedMotion } from "motion/react";
 import { useState, type ReactNode } from "react";
 import { Link, useLocation } from "react-router";
 import { errorMessage } from "../api/errors";
@@ -31,6 +31,7 @@ const hasDot = (item: NavItem): boolean => Boolean(item.dot || item.children?.so
 
 export function AppShell({ children, actions, nav }: { children: ReactNode; actions?: ReactNode; nav?: NavItem[] }) {
   const auth = useAuth();
+  const reduceMotion = useReducedMotion();
   const notify = useToast();
   const user = auth.status === "authenticated" ? auth.user : null;
   const { pathname } = useLocation();
@@ -50,8 +51,8 @@ export function AppShell({ children, actions, nav }: { children: ReactNode; acti
 
   return (
     <div className="min-h-dvh">
-      <header className="sticky top-0 z-30 border-b border-line bg-bg/85 backdrop-blur">
-        <div className="mx-auto flex h-16 max-w-6xl items-center gap-4 px-4 sm:px-6">
+      <header className="app-header sticky top-0 z-30 border-b border-line/40 bg-bg/90 backdrop-blur-xl">
+        <div className="mx-auto flex min-h-16 max-w-6xl items-center gap-4 px-4 sm:px-6">
           <Logo to={user ? PORTALS[user.role].path : "/"} />
           {user && <span className="hidden text-sm text-muted sm:inline">/ {PORTALS[user.role].title}</span>}
           <div className="ml-auto flex items-center gap-2">
@@ -64,7 +65,7 @@ export function AppShell({ children, actions, nav }: { children: ReactNode; acti
           </div>
         </div>
         {nav && (
-          <nav aria-label="Разделы кабинета" className="mx-auto flex max-w-6xl gap-1 overflow-x-auto overflow-y-hidden px-4 sm:px-6">
+          <nav aria-label="Разделы кабинета" className="mx-auto flex max-w-6xl gap-1 overflow-x-auto px-4 pb-3 sm:px-6">
             {nav.map((item) => (
               <TabLink key={item.to} item={item} active={isActive(item, pathname)} />
             ))}
@@ -73,7 +74,7 @@ export function AppShell({ children, actions, nav }: { children: ReactNode; acti
         {group?.children && (
           <nav
             aria-label={`Подразделы: ${group.label}`}
-            className="mx-auto flex max-w-6xl gap-2 overflow-x-auto overflow-y-hidden px-4 py-2.5 sm:px-6"
+            className="mx-auto flex max-w-6xl gap-1 overflow-x-auto px-4 py-1.5 sm:px-6"
           >
             {group.children.map((item) => (
               <SubTabLink key={item.to} item={item} active={isActive(item, pathname)} />
@@ -82,7 +83,7 @@ export function AppShell({ children, actions, nav }: { children: ReactNode; acti
         )}
       </header>
       <motion.main
-        initial={{ opacity: 0, y: 8 }}
+        initial={reduceMotion ? false : { opacity: 0, y: 8 }}
         animate={{ opacity: 1, y: 0 }}
         transition={{ duration: 0.25, ease: "easeOut" }}
         className="mx-auto max-w-6xl px-4 py-8 sm:px-6"
@@ -108,8 +109,8 @@ function TabLink({ item, active }: { item: NavItem; active: boolean }) {
     <Link
       to={item.to}
       aria-current={active ? "page" : undefined}
-      className={`-mb-px whitespace-nowrap border-b-2 px-3 py-2.5 text-sm transition-colors ${
-        active ? "border-accent text-fg" : "border-transparent text-muted hover:text-fg"
+      className={`inline-flex min-h-11 items-center whitespace-nowrap rounded-full px-4 text-sm font-medium transition-colors focus-visible:outline-offset-[-4px] ${
+        active ? "bg-surface-2 text-fg" : "text-muted hover:bg-surface hover:text-fg"
       }`}
     >
       {item.label}
@@ -123,7 +124,7 @@ function SubTabLink({ item, active }: { item: NavItem; active: boolean }) {
     <Link
       to={item.to}
       aria-current={active ? "page" : undefined}
-      className={`whitespace-nowrap rounded-full px-3 py-1 text-sm transition-colors ${
+      className={`inline-flex min-h-11 items-center whitespace-nowrap rounded-lg px-3 text-sm transition-colors focus-visible:outline-offset-[-4px] sm:min-h-9 ${
         active ? "bg-surface-2 text-fg" : "text-muted hover:text-fg"
       }`}
     >
@@ -137,7 +138,7 @@ export function PageHeader({ title, text, children }: { title: string; text?: st
   return (
     <div className="mb-8 flex flex-wrap items-end justify-between gap-4">
       <div>
-        <h1 className="text-2xl font-bold uppercase tracking-tight sm:text-3xl">{title}</h1>
+        <h1 className="text-2xl font-semibold tracking-tight sm:text-3xl">{title}</h1>
         {text && <p className="mt-1.5 max-w-2xl text-sm text-muted">{text}</p>}
       </div>
       {children}
