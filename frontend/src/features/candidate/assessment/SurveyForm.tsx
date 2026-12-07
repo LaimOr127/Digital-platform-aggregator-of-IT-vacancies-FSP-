@@ -3,7 +3,8 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { Controller, useForm, useWatch } from "react-hook-form";
 import { useDictionaries, useSkills } from "../../../api/queries";
 import type { AssessmentState, Grade, SurveyInput } from "../../../api/types";
-import { labels, options } from "../../../lib/format";
+import { useFormats } from "../../../i18n/useFormats";
+import { options } from "../../../lib/format";
 import { applyServerErrors } from "../../../lib/forms";
 import { Alert } from "../../../ui/Alert";
 import { Button } from "../../../ui/Button";
@@ -31,6 +32,7 @@ export function SurveyForm({ state, onDone }: { state: AssessmentState | undefin
 }
 
 function Form({ state, onDone }: { state: AssessmentState | undefined; onDone?: () => void }) {
+  const { labels } = useFormats();
   const dictionaries = useDictionaries().data!;
   const profile = useProfile().data;
   const skills = useSkills().data!;

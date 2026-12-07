@@ -1,8 +1,10 @@
 // Уточнение выдачи: фильтры сужают её, не меняя порядка кандидатов внутри.
+import { useScreenCopy } from "../../../i18n/useScreenCopy";
 import { useSkills } from "../../../api/queries";
 import type { CatalogFilters, FspCategory, Grade, SearchStatus, Specialization, WorkFormat } from "../../../api/types";
 import { fspEnabled } from "../../../lib/deployment";
-import { labels, options } from "../../../lib/format";
+import { useFormats } from "../../../i18n/useFormats";
+import { options } from "../../../lib/format";
 import { Button } from "../../../ui/Button";
 import { CitySelect } from "../../../ui/CitySelect";
 import { Field, FieldGroup, Select, Switch } from "../../../ui/form";
@@ -16,45 +18,47 @@ type Props = {
 };
 
 export function FiltersPanel({ filters, fspCategories, onChange, onReset }: Props) {
+  const t = useScreenCopy();
+  const { labels } = useFormats();
   const skills = useSkills();
   const pick = <T extends string>(value: string) => (value || undefined) as T | undefined;
   return (
     <section aria-label="Фильтры" className="mb-6 flex flex-col gap-4 rounded-2xl border border-line bg-surface p-4">
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
-        <Field label="Специализация">
+        <Field label={t("Специализация")}>
           <Select
-            placeholder="Любая"
+            placeholder={t("Любая")}
             options={options(labels.specialization)}
             value={filters.specialization ?? ""}
             onChange={(e) => onChange({ specialization: pick<Specialization>(e.target.value) })}
           />
         </Field>
-        <Field label="Грейд" hint="Подтверждённый тестом">
+        <Field label={t("Грейд")} hint="Подтверждённый тестом">
           <Select
-            placeholder="Любой"
+            placeholder={t("Любой")}
             options={options(labels.grade)}
             value={filters.grade ?? ""}
             onChange={(e) => onChange({ grade: pick<Grade>(e.target.value) })}
           />
         </Field>
-        <Field label="Формат работы">
+        <Field label={t("Формат работы")}>
           <Select
-            placeholder="Любой"
+            placeholder={t("Любой")}
             options={options(labels.workFormat)}
             value={filters.work_format ?? ""}
             onChange={(e) => onChange({ work_format: pick<WorkFormat>(e.target.value) })}
           />
         </Field>
-        <Field label="Город" hint="Живёт в нём или готов к переезду">
+        <Field label={t("Город")} hint="Живёт в нём или готов к переезду">
           <CitySelect
-            placeholder="Любой"
+            placeholder={t("Любой")}
             value={filters.city}
             onChange={(e) => onChange({ city: e.target.value || undefined })}
           />
         </Field>
-        <Field label="Статус поиска">
+        <Field label={t("Статус поиска")}>
           <Select
-            placeholder="Любой"
+            placeholder={t("Любой")}
             options={options({ active: labels.searchStatus.active, open: labels.searchStatus.open })}
             value={filters.search_status ?? ""}
             onChange={(e) => onChange({ search_status: pick<SearchStatus>(e.target.value) })}
@@ -90,7 +94,7 @@ export function FiltersPanel({ filters, fspCategories, onChange, onReset }: Prop
           checked={filters.fsp_only ?? false}
           onChange={(e) => onChange({ fsp_only: e.target.checked })}
         />
-        <Field label="Достижения ФСП">
+        <Field label={t("Достижения ФСП")}>
           <Select
             placeholder="Любые"
             options={fspCategories.map((c) => ({ value: c.slug, label: `${c.title} (${c.candidates})` }))}

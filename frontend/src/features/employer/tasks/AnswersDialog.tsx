@@ -2,7 +2,7 @@
 import { UserRound, MessageSquareText, Send } from "lucide-react";
 import { useState } from "react";
 import type { CandidateCard, EmployerTask, TaskAnswer } from "../../../api/types";
-import { formatDate } from "../../../lib/format";
+import { useFormats } from "../../../i18n/useFormats";
 import { Button } from "../../../ui/Button";
 import { CursorListView } from "../../../ui/CursorListView";
 import { Dialog } from "../../../ui/Dialog";
@@ -33,6 +33,7 @@ function AnswersList({ taskId, onInvite }: { taskId: string; onInvite: (card: Ca
 const RATINGS = ["1", "2", "3", "4", "5"].map((value) => ({ value, label: value }));
 
 function AnswerRow({ taskId, answer, onInvite }: { taskId: string; answer: TaskAnswer; onInvite: (card: CandidateCard) => void }) {
+  const { formatDate } = useFormats();
   const rate = useRateAnswer();
   const run = useAction();
   const [showCard, setShowCard] = useState(false);

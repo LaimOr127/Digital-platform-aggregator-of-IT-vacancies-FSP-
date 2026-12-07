@@ -1,4 +1,5 @@
 // Удаление аккаунта по 152-ФЗ: необратимо, подтверждается паролем; после — выход из кабинета.
+import { useScreenCopy } from "../../i18n/useScreenCopy";
 import { useMutation } from "@tanstack/react-query";
 import { Trash2 } from "lucide-react";
 import { useState, type FormEvent } from "react";
@@ -15,19 +16,20 @@ const REMOVED = [
   "профиль, резюме и контакты",
   "паспорт навыков и внешние привязки",
   "собеседования и офферы — они исчезнут и из кабинетов компаний",
-];
+] as const;
 
 export function DeleteAccountCard() {
+  const t = useScreenCopy();
   const [open, setOpen] = useState(false);
   return (
     <Card className="border-danger/30">
-      <CardTitle>Удаление аккаунта</CardTitle>
+      <CardTitle>{t("Удаление аккаунта")}</CardTitle>
       <p className="mt-2 text-sm leading-relaxed text-muted">
-        Удалим аккаунт и все ваши данные без возможности восстановления.
+        {t("Удалим аккаунт и все ваши данные без возможности восстановления.")}
       </p>
       <Button variant="danger" className="mt-4 w-full" onClick={() => setOpen(true)}>
         <Trash2 className="size-4" aria-hidden />
-        Удалить аккаунт
+        {t("Удалить аккаунт")}
       </Button>
       <DeleteDialog open={open} onClose={() => setOpen(false)} />
     </Card>
@@ -35,6 +37,7 @@ export function DeleteAccountCard() {
 }
 
 function DeleteDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
+  const t = useScreenCopy();
   const auth = useAuth();
   const notify = useToast();
   const [password, setPassword] = useState("");
@@ -49,29 +52,29 @@ function DeleteDialog({ open, onClose }: { open: boolean; onClose: () => void })
 
   const submit = async (event: FormEvent) => {
     event.preventDefault();
-    if (!password) return setFieldError("Введите пароль");
+    if (!password) return setFieldError(t("Введите пароль"));
     try {
       await remove.mutateAsync(password);
     } catch (err) {
-      if (err instanceof ApiError && err.code === "wrong_password") setFieldError("Неверный пароль");
+      if (err instanceof ApiError && err.code === "wrong_password") setFieldError(t("Неверный пароль"));
       else notify(errorMessage(err), "error");
       return;
     }
-    notify("Аккаунт и данные удалены");
+    notify(t("Аккаунт и данные удалены"));
     // сервер уже завершил сессию: выход только очищает её в браузере и во вкладках
     await auth.signOut().catch(() => undefined);
   };
 
   return (
-    <Dialog open={open} title="Удалить аккаунт?" onClose={close} busy={remove.isPending}>
+    <Dialog open={open} title={t("Удалить аккаунт?")} onClose={close} busy={remove.isPending}>
       <form onSubmit={submit} noValidate>
-        <p className="text-sm text-muted">Будут удалены без возможности восстановления:</p>
+        <p className="text-sm text-muted">{t("Будут удалены без возможности восстановления:")}</p>
         <ul className="mt-2 list-disc space-y-1 pl-5 text-sm text-muted">
           {REMOVED.map((item) => (
-            <li key={item}>{item}</li>
+            <li key={item}>{t(item)}</li>
           ))}
         </ul>
-        <Field label="Пароль для подтверждения" error={fieldError} className="mt-5">
+        <Field label={t("Пароль для подтверждения")} error={fieldError} className="mt-5">
           <Input
             type="password"
             autoComplete="current-password"
@@ -84,10 +87,10 @@ function DeleteDialog({ open, onClose }: { open: boolean; onClose: () => void })
         </Field>
         <div className="mt-6 flex justify-end gap-3">
           <Button variant="ghost" onClick={close} disabled={remove.isPending}>
-            Отмена
+            {t("Отмена")}
           </Button>
           <Button type="submit" variant="danger" loading={remove.isPending}>
-            Удалить навсегда
+            {t("Удалить навсегда")}
           </Button>
         </div>
       </form>

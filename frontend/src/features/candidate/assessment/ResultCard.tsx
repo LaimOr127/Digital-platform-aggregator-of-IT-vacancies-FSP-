@@ -1,11 +1,12 @@
 // Итог теста: подтверждён ли грейд, оценка уровня на шкале грейдов, результаты по темам.
 import { CheckCircle2, CircleAlert } from "lucide-react";
 import type { AttemptResult, Grade } from "../../../api/types";
-import { labels } from "../../../lib/format";
+import { useFormats } from "../../../i18n/useFormats";
 import { GRADES } from "../../../lib/fields";
 import { Card, CardTitle } from "../../../ui/Card";
 
 export function ResultCard({ result }: { result: AttemptResult }) {
+  const { labels } = useFormats();
   const passed = result.result === "passed";
   const Icon = passed ? CheckCircle2 : CircleAlert;
   return (
@@ -69,6 +70,7 @@ function Stat({ label, value }: { label: string; value: string }) {
 
 /** Шкала грейдов 1–5 с отметкой оценки уровня и проходным порогом заявленного грейда. */
 function LevelScale({ theta, target }: { theta: number; target: Grade }) {
+  const { labels } = useFormats();
   const position = (value: number) => `${Math.min(100, Math.max(0, ((value - 0.5) / 5) * 100))}%`;
   const threshold = GRADES.indexOf(target) + 1 - 0.5;
   return (

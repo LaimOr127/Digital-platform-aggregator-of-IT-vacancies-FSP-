@@ -1,3 +1,4 @@
+import { useScreenCopy } from "../../i18n/useScreenCopy";
 import { useState } from "react";
 import { Link, Navigate, useSearchParams } from "react-router";
 import { useAuth } from "../../auth/AuthProvider";
@@ -9,6 +10,7 @@ import { LoginForm } from "./LoginForm";
 import { RegisterForm, type Role } from "./RegisterForm";
 
 export default function AuthPage({ mode }: { mode: "login" | "register" }) {
+  const t = useScreenCopy();
   const auth = useAuth();
   const [params] = useSearchParams();
   const next = params.get("next");
@@ -23,13 +25,13 @@ export default function AuthPage({ mode }: { mode: "login" | "register" }) {
   return (
     <AuthLayout
       audience={role}
-      title={login ? "Вход" : "Регистрация"}
+      title={login ? t("Вход") : t("Регистрация")}
       subtitle={
         <>
-          {vacancy && <span className="mb-2 block">Войдите как кандидат, чтобы открыть вакансию.</span>}
-          {login ? "Нет аккаунта? " : "Уже есть аккаунт? "}
+          {vacancy && <span className="mb-2 block">{t("Войдите как кандидат, чтобы открыть вакансию.")}</span>}
+          {login ? t("Нет аккаунта?") + " " : t("Уже есть аккаунт?") + " "}
           <Link to={withNext(login ? "/register" : "/login", vacancy)} className="font-medium text-accent hover:underline">
-            {login ? "Зарегистрироваться" : "Войти"}
+            {login ? t("Зарегистрироваться") : t("Войти")}
           </Link>
         </>
       }

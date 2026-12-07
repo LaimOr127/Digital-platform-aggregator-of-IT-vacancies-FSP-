@@ -8,7 +8,8 @@ import { useDictionaries } from "../../../api/queries";
 import { errorMessage } from "../../../api/errors";
 import type { AssessmentState, FspStatus, Profile } from "../../../api/types";
 import { fspEnabled } from "../../../lib/deployment";
-import { SALARY_NOTE, formatDate, formatSalaryRange, formatYears, labels, outcomeLabel } from "../../../lib/format";
+import { useFormats } from "../../../i18n/useFormats";
+import { outcomeLabel } from "../../../lib/format";
 import { Alert } from "../../../ui/Alert";
 import { Button } from "../../../ui/Button";
 import { Logo } from "../../../ui/Logo";
@@ -48,6 +49,7 @@ export default function CvPage() {
 type CvProps = { profile: Profile; assessment: AssessmentState; fsp?: FspStatus };
 
 function Cv({ profile: p, assessment, fsp }: CvProps) {
+  const { labels, formatYears, formatDate, formatSalaryRange, salaryNote: SALARY_NOTE } = useFormats();
   const dictionaries = useDictionaries().data;
   const label = (list: { value: string; label: string }[] | undefined, keys: string[]) =>
     keys.map((k) => list?.find((o) => o.value === k)?.label ?? k).join(", ");

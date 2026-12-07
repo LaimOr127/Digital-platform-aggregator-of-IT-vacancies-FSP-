@@ -1,8 +1,10 @@
+import { useScreenCopy } from "../../i18n/useScreenCopy";
 import { CalendarClock, ClipboardList, Link2, MapPin, Pencil, Send, Trash2, XCircle } from "lucide-react";
 import { motion } from "motion/react";
 import { useState } from "react";
 import type { Vacancy } from "../../api/types";
-import { daysLeft, labels } from "../../lib/format";
+import { useFormats } from "../../i18n/useFormats";
+import { daysLeft } from "../../lib/format";
 import { vacancyTone } from "../../lib/tones";
 import { vacancyPath } from "../../lib/vacancyLink";
 import { Badge } from "../../ui/Badge";
@@ -32,6 +34,8 @@ export const vacancyRank = (v: Vacancy): number =>
   needsRenewal(v) ? 0 : v.status === "closed" || v.status === "blocked" ? 2 : 1;
 
 export function VacancyCard({ vacancy: v, canPublish, onEdit, onDelete, onPreview }: Props) {
+  const { labels } = useFormats();
+  const t = useScreenCopy();
   const run = useAction();
   const publish = usePublishVacancy();
   const close = useCloseVacancy();
@@ -47,7 +51,7 @@ export function VacancyCard({ vacancy: v, canPublish, onEdit, onDelete, onPrevie
     try {
       await navigator.clipboard.writeText(shareUrl);
       setManualShare(false);
-      notify("Ссылка на вакансию скопирована");
+      notify(t("Ссылка на вакансию скопирована"));
     } catch {
       setManualShare(true);
     }
@@ -66,9 +70,9 @@ export function VacancyCard({ vacancy: v, canPublish, onEdit, onDelete, onPrevie
             {renew && (
               <span
                 className="inline-flex size-6 shrink-0 items-center justify-center rounded-full bg-accent text-sm font-bold text-on-accent"
-                title="Пора продлить"
+                title={t("Пора продлить")}
               >
-                !<span className="sr-only">Пора продлить:</span>
+                !<span className="sr-only">{t("Пора продлить:")}</span>
               </span>
             )}
             <span className="truncate">{v.title}</span>
@@ -91,7 +95,7 @@ export function VacancyCard({ vacancy: v, canPublish, onEdit, onDelete, onPrevie
       <p className="mt-4 text-xl font-semibold tabular"><Salary min={v.salary_min} max={v.salary_max} /></p>
 
       {v.skills.length > 0 && (
-        <ul className="mt-4 flex flex-wrap gap-2" aria-label="Навыки">
+        <ul className="mt-4 flex flex-wrap gap-2" aria-label={t("Навыки")}>
           {v.skills.map((s) => (
             <li key={s.slug} className="rounded-full border border-line px-2.5 py-0.5 text-xs text-muted">
               {s.name}
@@ -108,56 +112,56 @@ export function VacancyCard({ vacancy: v, canPublish, onEdit, onDelete, onPrevie
             }`}
           >
             <CalendarClock className="size-4" aria-hidden />
-            {left > 0 ? `Осталось дней: ${left}` : "Срок истёк — продлите или закройте"}
+            {left > 0 ? t("Осталось дней: {days}", { days: left }) : t("Срок истёк — продлите или закройте")}
           </span>
         )}
-        {v.status === "blocked" && <span className="mr-auto text-sm text-danger">Заблокирована модератором</span>}
+        {v.status === "blocked" && <span className="mr-auto text-sm text-danger">{t("Заблокирована модератором")}</span>}
         <div className="ml-auto flex flex-wrap gap-2">
           {shareable && (
             <Button variant="secondary" size="sm" onClick={copyVacancyLink}>
               <Link2 className="size-3.5" aria-hidden />
-              Скопировать ссылку
+              {t("Скопировать ссылку")}
             </Button>
           )}
           {v.specialization && (
             <Button variant="ghost" size="sm" onClick={() => onPreview(v)}>
               <ClipboardList className="size-3.5" aria-hidden />
-              Пример теста
+              {t("Пример теста")}
             </Button>
           )}
           {editable && (
             <Button variant="secondary" size="sm" onClick={() => onEdit(v)}>
               <Pencil className="size-3.5" aria-hidden />
-              Изменить
+              {t("Изменить")}
             </Button>
           )}
           {editable && v.status !== "closed" && (
             <Button
               size="sm"
-              onClick={() => run(publish, v.id, v.status === "active" ? "Продлено на 14 дней" : "Вакансия опубликована")}
+              onClick={() => run(publish, v.id, v.status === "active" ? t("Продлено на 14 дней") : t("Вакансия опубликована"))}
               loading={publish.isPending}
               disabled={!canPublish}
-              title={canPublish ? undefined : "Публикация доступна после одобрения компании"}
+              title={canPublish ? undefined : t("Публикация доступна после одобрения компании")}
             >
               <Send className="size-3.5" aria-hidden />
-              {v.status === "active" ? "Продлить" : "Опубликовать"}
+              {v.status === "active" ? t("Продлить") : t("Опубликовать")}
             </Button>
           )}
           {v.status === "active" && (
-            <Button variant="ghost" size="sm" onClick={() => run(close, v.id, "Вакансия закрыта")} loading={close.isPending}>
+            <Button variant="ghost" size="sm" onClick={() => run(close, v.id, t("Вакансия закрыта"))} loading={close.isPending}>
               <XCircle className="size-3.5" aria-hidden />
-              Закрыть
+              {t("Закрыть")}
             </Button>
           )}
           {editable && (
-            <Button variant="ghost" size="sm" onClick={() => onDelete(v)} aria-label={`Удалить «${v.title}»`}>
+            <Button variant="ghost" size="sm" onClick={() => onDelete(v)} aria-label={t("Удалить «{title}»", { title: v.title })}>
               <Trash2 className="size-3.5" aria-hidden />
             </Button>
           )}
         </div>
       </div>
       {shareable && manualShare && (
-        <Field label="Ссылка на вакансию" hint="Скопируйте ссылку вручную" className="mt-4">
+        <Field label={t("Ссылка на вакансию")} hint={t("Скопируйте ссылку вручную")} className="mt-4">
           <Input readOnly autoFocus value={shareUrl} onFocus={(event) => event.currentTarget.select()} />
         </Field>
       )}

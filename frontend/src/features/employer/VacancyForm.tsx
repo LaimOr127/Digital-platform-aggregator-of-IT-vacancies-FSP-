@@ -1,7 +1,9 @@
+import { useScreenCopy } from "../../i18n/useScreenCopy";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { Controller, useForm } from "react-hook-form";
 import type { Skill, Vacancy } from "../../api/types";
-import { labels, options } from "../../lib/format";
+import { useFormats } from "../../i18n/useFormats";
+import { options } from "../../lib/format";
 import { applyServerErrors } from "../../lib/forms";
 import { Button } from "../../ui/Button";
 import { Field, FieldGroup, Input, MoneyInput, Select, Textarea } from "../../ui/form";
@@ -18,6 +20,8 @@ const FIELDS = ["title", "description", "specialization", "grade", "work_formats
 type Props = { vacancy: Vacancy | null; skills: Skill[]; onDone: () => void };
 
 export function VacancyForm({ vacancy, skills, onDone }: Props) {
+  const { labels } = useFormats();
+  const t = useScreenCopy();
   const notify = useToast();
   const create = useCreateVacancy();
   const update = useUpdateVacancy();
@@ -32,7 +36,7 @@ export function VacancyForm({ vacancy, skills, onDone }: Props) {
     try {
       if (vacancy) await update.mutateAsync({ id: vacancy.id, body: values });
       else await create.mutateAsync(values);
-      notify(vacancy ? "Вакансия сохранена" : "Черновик вакансии создан");
+      notify(vacancy ? t("Вакансия сохранена") : t("Черновик вакансии создан"));
       onDone();
     } catch (err) {
       const message = applyServerErrors(err, form.setError, FIELDS);
@@ -42,26 +46,26 @@ export function VacancyForm({ vacancy, skills, onDone }: Props) {
 
   return (
     <form onSubmit={onSubmit} noValidate className="grid gap-5 sm:grid-cols-2">
-      <Field label="Название" error={errors.title?.message} className="sm:col-span-2">
-        <Input placeholder="Backend-разработчик (Python)" {...register("title")} />
+      <Field label={t("Название")} error={errors.title?.message} className="sm:col-span-2">
+        <Input placeholder={t("Backend-разработчик (Python)")} {...register("title")} />
       </Field>
-      <Field label="Специализация" error={errors.specialization?.message} hint="По ней и грейду строится подборка кандидатов">
+      <Field label={t("Специализация")} error={errors.specialization?.message} hint={t("По ней и грейду строится подборка кандидатов")}>
         <Select options={options(labels.specialization)} {...register("specialization")} />
       </Field>
-      <Field label="Грейд" error={errors.grade?.message}>
+      <Field label={t("Грейд")} error={errors.grade?.message}>
         <Select options={options(labels.grade)} {...register("grade")} />
       </Field>
-      <FieldGroup label="Формат работы" error={errors.work_formats?.message} hint="Можно выбрать несколько вариантов" className="sm:col-span-2">
+      <FieldGroup label={t("Формат работы")} error={errors.work_formats?.message} hint={t("Можно выбрать несколько вариантов")} className="sm:col-span-2">
         <Controller
           control={control}
           name="work_formats"
           render={({ field }) => <ChipGroup options={options(labels.workFormat)} value={field.value} onChange={field.onChange} />}
         />
       </FieldGroup>
-      <Field label="Зарплата от, ₽" error={errors.salary_min?.message} hint="Вилка обязательна, до вычета налогов">
+      <Field label={t("Зарплата от, ₽")} error={errors.salary_min?.message} hint={t("Вилка обязательна, до вычета налогов")}>
         <MoneyInput {...register("salary_min")} />
       </Field>
-      <Field label="Зарплата до, ₽" error={errors.salary_max?.message}>
+      <Field label={t("Зарплата до, ₽")} error={errors.salary_max?.message}>
         <MoneyInput {...register("salary_max")} />
       </Field>
       <MarketHint control={control} />
@@ -69,27 +73,27 @@ export function VacancyForm({ vacancy, skills, onDone }: Props) {
         control={control}
         name="city"
         render={({ field }) => (
-          <Field label="Город" error={errors.city?.message} hint="Для удалёнки можно не указывать" className="sm:col-span-2">
-            <CitySelect value={field.value} onChange={field.onChange} onBlur={field.onBlur} name={field.name} placeholder="Не указан" />
+          <Field label={t("Город")} error={errors.city?.message} hint={t("Для удалёнки можно не указывать")} className="sm:col-span-2">
+            <CitySelect value={field.value} onChange={field.onChange} onBlur={field.onBlur} name={field.name} placeholder={t("Не указан")} />
           </Field>
         )}
       />
-      <FieldGroup label="Навыки" error={errors.skills?.message} className="sm:col-span-2">
+      <FieldGroup label={t("Навыки")} error={errors.skills?.message} className="sm:col-span-2">
         <Controller
           control={control}
           name="skills"
           render={({ field }) => <SkillPicker skills={skills} value={field.value} onChange={field.onChange} max={30} />}
         />
       </FieldGroup>
-      <Field label="Описание" error={errors.description?.message} className="sm:col-span-2">
-        <Textarea rows={6} placeholder="Задачи, команда, условия" {...register("description")} />
+      <Field label={t("Описание")} error={errors.description?.message} className="sm:col-span-2">
+        <Textarea rows={6} placeholder={t("Задачи, команда, условия")} {...register("description")} />
       </Field>
       <div className="flex justify-end gap-3 sm:col-span-2">
         <Button variant="ghost" onClick={onDone}>
-          Отмена
+          {t("Отмена")}
         </Button>
         <Button type="submit" loading={isSubmitting}>
-          {vacancy ? "Сохранить" : "Создать черновик"}
+          {vacancy ? t("Сохранить") : t("Создать черновик")}
         </Button>
       </div>
     </form>

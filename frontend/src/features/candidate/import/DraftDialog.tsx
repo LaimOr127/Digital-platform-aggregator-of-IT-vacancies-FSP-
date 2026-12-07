@@ -1,8 +1,9 @@
+import { useScreenCopy } from "../../../i18n/useScreenCopy";
 import { ArrowRight, Lock } from "lucide-react";
 import { useState } from "react";
 import type { Profile, ProfileDraft } from "../../../api/types";
 import { useDictionaries } from "../../../api/queries";
-import { formatDate, labels } from "../../../lib/format";
+import { useFormats } from "../../../i18n/useFormats";
 import { Button } from "../../../ui/Button";
 import { Dialog } from "../../../ui/Dialog";
 import type { ProfileFormInput } from "../schemas";
@@ -24,6 +25,8 @@ const SOURCE = { fsp: "Данные из анкеты ФСП", resume: "Данн
 /** Проверка черновика: какие поля перенести в форму. По умолчанию отмечено всё; сохраняет кандидат.
  * Категорию и подтверждённый грейд перенос не меняет: грейд и специализация — заявленные значения. */
 export function DraftDialog({ draft, form, profile, skillNames, onApply, onClose }: Props) {
+  const t = useScreenCopy();
+  const { labels, formatDate } = useFormats();
   const all = fieldChanges(draft, form);
   const confirmed = profile.confirmed_grade !== null && profile.confirmed_grade !== undefined;
   // категория подтверждена тестом — грейд и специализация из черновика её не меняют
@@ -38,8 +41,8 @@ export function DraftDialog({ draft, form, profile, skillNames, onApply, onClose
       label: "Стек",
       items: [...lists.skills.map((s) => skillNames.get(s) ?? s), ...lists.custom_skills],
     },
-    { key: "roles", label: "Роли", items: lists.roles.map((r) => names.get(r) ?? r) },
-    { key: "soft_skills", label: "Софт-скиллы", items: lists.soft_skills.map((s) => names.get(s) ?? s) },
+    { key: "roles", label: t("Роли"), items: lists.roles.map((r) => names.get(r) ?? r) },
+    { key: "soft_skills", label: t("Софт-скиллы"), items: lists.soft_skills.map((s) => names.get(s) ?? s) },
   ];
   const [selected, setSelected] = useState(() => new Set<string>([...changes.map((c) => c.field), ...listRows.map((r) => r.key)]));
   const toggle = (key: string) =>
@@ -119,7 +122,7 @@ export function DraftDialog({ draft, form, profile, skillNames, onApply, onClose
       )}
       <div className="mt-6 flex justify-end gap-3">
         <Button variant="ghost" onClick={onClose}>
-          Отмена
+          {t("Отмена")}
         </Button>
         <Button
           disabled={nothing}

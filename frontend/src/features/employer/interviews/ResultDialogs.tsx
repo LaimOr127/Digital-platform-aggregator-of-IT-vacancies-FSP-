@@ -1,9 +1,11 @@
+import { useScreenCopy } from "../../../i18n/useScreenCopy";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { Send } from "lucide-react";
 import { useState } from "react";
 import { useForm } from "react-hook-form";
 import type { EmployerInterview } from "../../../api/types";
-import { labels, options } from "../../../lib/format";
+import { useFormats } from "../../../i18n/useFormats";
+import { options } from "../../../lib/format";
 import { applyServerErrors } from "../../../lib/forms";
 import { randomKey } from "../../../lib/ids";
 import { Alert } from "../../../ui/Alert";
@@ -19,6 +21,8 @@ type Props = { interview: EmployerInterview | null; onClose: () => void };
 
 /** Итог собеседования: «успешно» открывает оффер, отзыв увидит кандидат. */
 export function CompleteDialog({ interview, onClose }: Props) {
+  const t = useScreenCopy();
+  const { labels } = useFormats();
   const notify = useToast();
   const complete = useCompleteInterview();
   const [error, setError] = useState<string | null>(null);
@@ -46,10 +50,10 @@ export function CompleteDialog({ interview, onClose }: Props) {
         </Field>
         <div className="flex justify-end gap-3">
           <Button variant="ghost" onClick={onClose}>
-            Отмена
+            {t("Отмена")}
           </Button>
           <Button type="submit" loading={form.formState.isSubmitting}>
-            Сохранить
+            {t("Сохранить")}
           </Button>
         </div>
       </form>
@@ -67,6 +71,7 @@ export function OfferDialog({ interview, onClose }: Props) {
 }
 
 function OfferForm({ interview, onDone }: { interview: EmployerInterview; onDone: () => void }) {
+  const t = useScreenCopy();
   const notify = useToast();
   const send = useSendOffer();
   const vacancy = useActiveVacancies().data?.items.find((v) => v.id === interview.vacancy_id);
@@ -96,22 +101,22 @@ function OfferForm({ interview, onDone }: { interview: EmployerInterview; onDone
           <Alert>{error}</Alert>
         </div>
       )}
-      <Field label="Зарплата от, ₽" error={errors.salary_min?.message} hint="До вычета налогов">
+      <Field label={t("Зарплата от, ₽")} error={errors.salary_min?.message} hint="До вычета налогов">
         <MoneyInput {...form.register("salary_min")} />
       </Field>
-      <Field label="Зарплата до, ₽" error={errors.salary_max?.message}>
+      <Field label={t("Зарплата до, ₽")} error={errors.salary_max?.message}>
         <MoneyInput {...form.register("salary_max")} />
       </Field>
-      <Field label="Сообщение кандидату" error={errors.message?.message} className="sm:col-span-2">
+      <Field label={t("Сообщение кандидату")} error={errors.message?.message} className="sm:col-span-2">
         <Textarea rows={4} placeholder="Условия, команда, следующий шаг" {...form.register("message")} />
       </Field>
       <div className="flex justify-end gap-3 sm:col-span-2">
         <Button variant="ghost" onClick={onDone}>
-          Отмена
+          {t("Отмена")}
         </Button>
         <Button type="submit" loading={isSubmitting}>
           <Send className="size-4" aria-hidden />
-          Отправить оффер
+          {t("Отправить оффер")}
         </Button>
       </div>
     </form>

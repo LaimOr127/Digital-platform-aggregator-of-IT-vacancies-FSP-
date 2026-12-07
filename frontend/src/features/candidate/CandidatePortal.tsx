@@ -1,4 +1,6 @@
 import { Route, Routes } from "react-router";
+import { useLocale } from "../../i18n/LocaleProvider";
+import { SettingsPage } from "../settings/SettingsPage";
 import { candidateApi } from "../../api/endpoints";
 import { useNews } from "../../lib/news";
 import { fspEnabled } from "../../lib/deployment";
@@ -21,39 +23,41 @@ const NEWS_PATHS = {
   offers: "/app/offers",
 };
 
-function nav(news: Record<string, boolean>): NavItem[] {
+function nav(news: Record<string, boolean>, copy: ReturnType<typeof useLocale>["messages"]["nav"]): NavItem[] {
   const item = (to: string, label: string, end?: boolean): NavItem => ({ to, label, end, dot: news[to] });
   return [
     {
       to: "/app",
-      label: "Профиль",
+      label: copy.profile,
       children: [
-        item("/app", "Основная информация", true),
-        item("/app/assessment", "Грейд"),
-        ...(fspEnabled ? [item("/app/fsp", "ФСП")] : []),
+        item("/app", copy.profileMain, true),
+        item("/app/assessment", copy.grade),
+        ...(fspEnabled ? [item("/app/fsp", copy.fsp)] : []),
       ],
     },
     {
       to: "/app/vacancies",
-      label: "Поиск работы",
+      label: copy.search,
       children: [
-        item("/app/vacancies", "Вакансии"),
-        item("/app/applications", "Приглашения"),
-        item("/app/responses", "Мои отклики"),
-        item("/app/interviews", "Собеседования"),
-        item("/app/offers", "Офферы"),
-        item("/app/insights", "Рост и зарплаты"),
+        item("/app/vacancies", copy.vacancies),
+        item("/app/applications", copy.invitations),
+        item("/app/responses", copy.responses),
+        item("/app/interviews", copy.interviews),
+        item("/app/offers", copy.offers),
+        item("/app/insights", copy.insights),
       ],
     },
   ];
 }
 
 export default function CandidatePortal() {
+  const { messages } = useLocale();
   const news = useNews("candidate", candidateApi.updates, candidateApi.markSeen, NEWS_PATHS);
   return (
-    <AppShell nav={nav(news)}>
+    <AppShell nav={nav(news, messages.nav)}>
       <Routes>
         <Route index element={<ProfilePage />} />
+        <Route path="settings" element={<SettingsPage />} />
         <Route path="assessment" element={<AssessmentPage />} />
         <Route path="applications" element={<ApplicationsInbox direction="invitation" />} />
         <Route path="responses" element={<ApplicationsInbox direction="response" />} />

@@ -4,7 +4,7 @@ import { useState } from "react";
 import { useForm } from "react-hook-form";
 import { Link } from "react-router";
 import type { FspLinkStart, FspStatus } from "../../../api/types";
-import { formatDate } from "../../../lib/format";
+import { useFormats } from "../../../i18n/useFormats";
 import { applyServerErrors } from "../../../lib/forms";
 import { Alert } from "../../../ui/Alert";
 import { Badge } from "../../../ui/Badge";
@@ -157,6 +157,7 @@ function CodeStep({ athleteId, started, onChangeId }: CodeStepProps) {
 }
 
 function LinkedAccount({ status }: { status: FspStatus }) {
+  const { formatDate } = useFormats();
   const run = useAction();
   const sync = useSyncFsp();
   const unlink = useUnlinkFsp();

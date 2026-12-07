@@ -7,7 +7,7 @@ import { myTasksApi } from "../../../api/endpoints";
 import { useCursorList } from "../../../api/queries";
 import type { MyTaskAnswer, OfferedTask } from "../../../api/types";
 import { useContentGuard, useFocusGuard } from "../../../lib/contentGuard";
-import { formatDate } from "../../../lib/format";
+import { useFormats } from "../../../i18n/useFormats";
 import { Button } from "../../../ui/Button";
 import { Card, CardTitle } from "../../../ui/Card";
 import { Field, Textarea } from "../../../ui/form";
@@ -20,6 +20,7 @@ const TASKS = ["candidate-tasks"] as const;
 const MIN_ANSWER = 20;
 
 export function WeeklyTask() {
+  const { formatDate } = useFormats();
   const current = useQuery({ queryKey: [...TASKS, "current"], queryFn: myTasksApi.current });
   const history = useCursorList([...TASKS, "answers"], (cursor) => myTasksApi.answers(cursor));
   const data = current.data;
@@ -100,6 +101,7 @@ function TaskForm({ task }: { task: OfferedTask }) {
 }
 
 function AnswerItem({ item }: { item: MyTaskAnswer }) {
+  const { formatDate } = useFormats();
   return (
     <li className="text-sm">
       <details>

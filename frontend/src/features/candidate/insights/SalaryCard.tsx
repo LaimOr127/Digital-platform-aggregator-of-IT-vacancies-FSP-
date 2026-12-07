@@ -1,5 +1,6 @@
 // Радар зарплат кандидата: рынок для его грейда и стека и лестница зарплат по грейдам.
 import type { Grade, SalaryRadar } from "../../../api/types";
+import { useFormats } from "../../../i18n/useFormats";
 import { SALARY_NOTE, formatSalaryRange, labels } from "../../../lib/format";
 import { Badge } from "../../../ui/Badge";
 import { Card, CardTitle } from "../../../ui/Card";
@@ -37,6 +38,7 @@ export function SalaryCard({ radar }: { radar: SalaryRadar }) {
 }
 
 export function LadderCard({ radar }: { radar: SalaryRadar }) {
+  const { labels } = useFormats();
   const rows: RangeRow[] = radar.ladder.map(({ grade, band }) => ({
     key: grade,
     label: labels.grade[grade],

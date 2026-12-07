@@ -5,12 +5,13 @@ import { Sparkles } from "lucide-react";
 import { assessmentApi } from "../../../api/endpoints";
 import { errorMessage } from "../../../api/errors";
 import type { Grade, Specialization } from "../../../api/types";
-import { labels } from "../../../lib/format";
+import { useFormats } from "../../../i18n/useFormats";
 import { Button } from "../../../ui/Button";
 
 type Props = { onApply: (specialization: Specialization, grade: Grade | null) => void };
 
 export function SuggestionHint({ onApply }: Props) {
+  const { labels } = useFormats();
   const suggest = useMutation({ mutationFn: assessmentApi.suggest });
   const s = suggest.data;
   return (

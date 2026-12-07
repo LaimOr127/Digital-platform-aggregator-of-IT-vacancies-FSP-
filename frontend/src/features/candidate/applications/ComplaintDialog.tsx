@@ -1,4 +1,5 @@
 // Жалоба на вакансию: фиктивная компания, неверная вилка, дискриминация, спам. Видит модератор.
+import { useScreenCopy } from "../../../i18n/useScreenCopy";
 import { useState } from "react";
 import type { BoardVacancy, ComplaintReason } from "../../../api/types";
 import { Button } from "../../../ui/Button";
@@ -16,6 +17,7 @@ const REASONS: { value: ComplaintReason; label: string }[] = [
 ];
 
 export function ComplaintDialog({ vacancy, onClose }: { vacancy: BoardVacancy | null; onClose: () => void }) {
+  const t = useScreenCopy();
   const complain = useComplain();
   const run = useAction();
   const [reason, setReason] = useState<ComplaintReason>("fake");
@@ -34,7 +36,7 @@ export function ComplaintDialog({ vacancy, onClose }: { vacancy: BoardVacancy | 
       </Field>
       <div className="mt-6 flex justify-end gap-3">
         <Button variant="ghost" onClick={onClose} disabled={complain.isPending}>
-          Отмена
+          {t("Отмена")}
         </Button>
         <Button
           variant="danger"

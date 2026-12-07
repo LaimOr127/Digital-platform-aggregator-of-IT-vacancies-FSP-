@@ -1,3 +1,4 @@
+import { useScreenCopy } from "../../i18n/useScreenCopy";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useState } from "react";
 import { useForm } from "react-hook-form";
@@ -13,6 +14,7 @@ import { StatusPanel } from "./StatusPanel";
 
 /** Запрос ссылки для сброса пароля. Ответ одинаковый для любого адреса. */
 export default function ForgotPasswordPage() {
+  const t = useScreenCopy();
   const [sent, setSent] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
   const form = useForm<ForgotPasswordForm>({ resolver: zodResolver(forgotPasswordSchema) });
@@ -29,19 +31,19 @@ export default function ForgotPasswordPage() {
 
   return (
     <AuthLayout
-      title="Восстановление пароля"
+      title={t("Восстановление пароля")}
       subtitle={
         <>
-          Вспомнили?{" "}
+          {t("Вспомнили?")}{" "}
           <Link to="/login" className="font-medium text-accent hover:underline">
-            Войти
+            {t("Войти")}
           </Link>
         </>
       }
     >
       {sent ? (
-        <StatusPanel ok title="Проверьте почту" action={{ to: "/login", label: "Ко входу" }}>
-          Если адрес зарегистрирован, мы отправили письмо со ссылкой для нового пароля. Ссылка действует 1 час.
+        <StatusPanel ok title={t("Проверьте почту")} action={{ to: "/login", label: t("Ко входу") }}>
+          {t("Если адрес зарегистрирован, мы отправили письмо со ссылкой для нового пароля. Ссылка действует 1 час.")}
         </StatusPanel>
       ) : (
         <form onSubmit={onSubmit} noValidate className="flex flex-col gap-5">
@@ -50,7 +52,7 @@ export default function ForgotPasswordPage() {
             <Input type="email" autoComplete="email" autoFocus {...form.register("email")} />
           </Field>
           <Button type="submit" size="lg" loading={form.formState.isSubmitting}>
-            Отправить ссылку
+            {t("Отправить ссылку")}
           </Button>
         </form>
       )}

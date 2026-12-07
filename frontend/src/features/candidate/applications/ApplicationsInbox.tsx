@@ -1,9 +1,11 @@
 // Приглашения от компаний и мои отклики: условия, компания, способ связи, статусы.
+import { useScreenCopy } from "../../../i18n/useScreenCopy";
 import { Building2, Check, Inbox, Undo2, X } from "lucide-react";
 import { useState } from "react";
 import { Link } from "react-router";
 import type { Application, ApplicationDirection } from "../../../api/types";
-import { daysLeft, formatDate, labels } from "../../../lib/format";
+import { useFormats } from "../../../i18n/useFormats";
+import { daysLeft } from "../../../lib/format";
 import { applicationTone } from "../../../lib/tones";
 import { PageHeader } from "../../../ui/AppShell";
 import { Badge } from "../../../ui/Badge";
@@ -15,7 +17,7 @@ import { useAcceptInvitation, useDeclineInvitation, useMyApplications, useWithdr
 import { ExpandableText } from "../../../ui/ExpandableText";
 import { Salary } from "../../../ui/Salary";
 
-const HEADERS: Record<ApplicationDirection, { title: string; text: string }> = {
+const HEADERS = {
   invitation: {
     title: "Приглашения",
     text: "Компании приходят к вам сами — с описанием предложения и зарплатной вилкой. Имя и контакты они увидят, только если вы примете приглашение.",
@@ -24,10 +26,11 @@ const HEADERS: Record<ApplicationDirection, { title: string; text: string }> = {
     title: "Мои отклики",
     text: "Отклики на вакансии и их статусы. Отклик сразу передаёт компании ваши контакты.",
   },
-};
+} as const satisfies Record<ApplicationDirection, { title: string; text: string }>;
 
 /** Приглашения и мои отклики — отдельные подвкладки раздела «Поиск работы». */
 export function ApplicationsInbox({ direction: tab }: { direction: ApplicationDirection }) {
+  const t = useScreenCopy();
   const [accepting, setAccepting] = useState<Application | null>(null);
   const list = useMyApplications(tab);
   const accept = useAcceptInvitation();
@@ -37,18 +40,18 @@ export function ApplicationsInbox({ direction: tab }: { direction: ApplicationDi
 
   return (
     <>
-      <PageHeader {...HEADERS[tab]}>
-        {tab === "response" && <Link to="/app/assessment" className={buttonClasses("secondary")}>Пройти тест</Link>}
+      <PageHeader title={t(HEADERS[tab].title)} text={t(HEADERS[tab].text)}>
+        {tab === "response" && <Link to="/app/assessment" className={buttonClasses("secondary")}>{t("Пройти тест")}</Link>}
       </PageHeader>
       <CursorListView
         query={list}
         empty={{
           icon: <Inbox className="size-5" />,
-          title: tab === "invitation" ? "Приглашений пока нет" : "Откликов пока нет",
+          title: tab === "invitation" ? t("Приглашений пока нет") : t("Откликов пока нет"),
           text:
             tab === "invitation"
-              ? "Пройдите тест в разделе «Профиль → Грейд» — так работодатели найдут вас в своей категории."
-              : "Откликнитесь на вакансию в разделе «Поиск работы → Вакансии», если не хотите ждать приглашения.",
+              ? t("Пройдите тест в разделе «Профиль → Грейд» — так работодатели найдут вас в своей категории.")
+              : t("Откликнитесь на вакансию в разделе «Поиск работы → Вакансии», если не хотите ждать приглашения."),
         }}
       >
         {(item) => (
@@ -56,21 +59,21 @@ export function ApplicationsInbox({ direction: tab }: { direction: ApplicationDi
             key={item.id}
             item={item}
             onAccept={() => setAccepting(item)}
-            onDecline={() => run(decline, { id: item.id, reason: "" }, "Приглашение отклонено")}
-            onWithdraw={() => run(withdraw, item.id, "Отклик отозван")}
+            onDecline={() => run(decline, { id: item.id, reason: "" }, t("Приглашение отклонено"))}
+            onWithdraw={() => run(withdraw, item.id, t("Отклик отозван"))}
           />
         )}
       </CursorListView>
       <ConfirmDialog
         open={accepting !== null}
-        title="Принять приглашение?"
-        confirmLabel="Принять и передать контакты"
+        title={t("Принять приглашение?")}
+        confirmLabel={t("Принять и передать контакты")}
         tone="primary"
         pending={accept.isPending}
         onClose={() => setAccepting(null)}
-        onConfirm={() => accepting && run(accept, accepting.id, "Приглашение принято — компания свяжется с вами", () => setAccepting(null))}
+        onConfirm={() => accepting && run(accept, accepting.id, t("Приглашение принято — компания свяжется с вами"), () => setAccepting(null))}
       >
-        Компания «{accepting?.company.name}» получит ваше имя и контакты из профиля.
+        {t("Компания «{name}» получит ваше имя и контакты из профиля.", { name: accepting?.company.name ?? "" })}
       </ConfirmDialog>
     </>
   );
@@ -79,6 +82,8 @@ export function ApplicationsInbox({ direction: tab }: { direction: ApplicationDi
 type RowProps = { item: Application; onAccept: () => void; onDecline: () => void; onWithdraw: () => void };
 
 function Row({ item, onAccept, onDecline, onWithdraw }: RowProps) {
+  const { labels, formatDate } = useFormats();
+  const t = useScreenCopy();
   const open = item.status === "sent" || item.status === "viewed";
   const left = open ? daysLeft(item.expires_at) : null;
   return (
@@ -100,39 +105,39 @@ function Row({ item, onAccept, onDecline, onWithdraw }: RowProps) {
       <p className="mt-1 text-sm text-muted">
         {labels.grade[item.grade]} · {labels.workFormat[item.work_format]}
         {item.city && ` · ${item.city}`} · {formatDate(item.created_at)}
-        {left !== null && ` · на ответ осталось дней: ${left}`}
+        {left !== null && t(" · на ответ осталось дней: {days}", { days: left })}
       </p>
       {item.description && <p className="mt-3 whitespace-pre-line text-sm leading-relaxed">{item.description}</p>}
       {item.company.description && (
-        <ExpandableText className="mt-2 text-sm" label="О компании" text={item.company.description} />
+        <ExpandableText className="mt-2 text-sm" label={t("О компании")} text={item.company.description} />
       )}
       {item.contact_method && (
         <p className="mt-3 rounded-xl border border-accent/30 bg-accent/5 px-4 py-3 text-sm">
-          <span className="text-muted">Как связаться: </span>
+          <span className="text-muted">{t("Как связаться:") + " "}</span>
           <span className="font-medium">{item.contact_method}</span>
         </p>
       )}
       {item.direction === "response" && item.message && (
-        <p className="mt-2 text-sm text-muted">Ваше письмо: {item.message}</p>
+        <p className="mt-2 text-sm text-muted">{t("Ваше письмо:") + " "}{item.message}</p>
       )}
-      {item.decline_reason && <p className="mt-2 text-sm text-muted">Причина отказа: {item.decline_reason}</p>}
+      {item.decline_reason && <p className="mt-2 text-sm text-muted">{t("Причина отказа:") + " "}{item.decline_reason}</p>}
       {open && (
         <div className="mt-4 flex flex-wrap gap-2 border-t border-line pt-4">
           {item.direction === "invitation" ? (
             <>
               <Button size="sm" onClick={onAccept}>
                 <Check className="size-3.5" aria-hidden />
-                Принять
+                {t("Принять")}
               </Button>
               <Button variant="ghost" size="sm" onClick={onDecline}>
                 <X className="size-3.5" aria-hidden />
-                Отклонить
+                {t("Отклонить")}
               </Button>
             </>
           ) : (
             <Button variant="ghost" size="sm" onClick={onWithdraw}>
               <Undo2 className="size-3.5" aria-hidden />
-              Отозвать отклик
+              {t("Отозвать отклик")}
             </Button>
           )}
         </div>

@@ -1,3 +1,4 @@
+import { useScreenCopy } from "../../../i18n/useScreenCopy";
 import { Send, Users } from "lucide-react";
 import { useState } from "react";
 import { errorMessage } from "../../../api/errors";
@@ -23,13 +24,14 @@ import {
 import { InvitationDialog } from "../applications/InvitationDialog";
 
 export function CatalogPage({ company }: { company: Company | undefined }) {
+  const t = useScreenCopy();
   if (!company) return <LoadingBlock />;
   if (company.status !== "approved") {
     return (
       <EmptyState
         icon={<Users className="size-5" />}
-        title="Каталог откроется после модерации"
-        text="Кандидатов видят только проверенные компании — так мы защищаем их от спама и фейковых работодателей."
+        title={t("Каталог откроется после модерации")}
+        text={t("Кандидатов видят только проверенные компании — так мы защищаем их от спама и фейковых работодателей.")}
       />
     );
   }
@@ -37,6 +39,7 @@ export function CatalogPage({ company }: { company: Company | undefined }) {
 }
 
 function Catalog({ company }: { company: Company }) {
+  const t = useScreenCopy();
   const { filters, need: chosen, update, reset, choose } = useCatalogUrlState();
   const [inviteTo, setInviteTo] = useState<CandidateCard | null>(null);
   // оценки ИИ — для выбранной вакансии; другая вакансия — другие оценки
@@ -53,16 +56,16 @@ function Catalog({ company }: { company: Company }) {
   return (
     <>
       <PageHeader
-        title="Каталог кандидатов"
-        text="Выдача строится от категорий — специализация и грейд, подтверждённый тестом. С вакансией кандидаты отсортированы по соответствию ей, без вакансии — по силе подтверждённого профиля. Пригласите кандидата с вилкой и способом связи — его контакты откроются, когда он примет приглашение."
+        title={t("Каталог кандидатов")}
+        text={t("Выдача строится от категорий — специализация и грейд, подтверждённый тестом. С вакансией кандидаты отсортированы по соответствию ей, без вакансии — по силе подтверждённого профиля. Пригласите кандидата с вилкой и способом связи — его контакты откроются, когда он примет приглашение.")}
       />
       <Field
-        label="Подбор под потребность"
+        label={t("Подбор под потребность")}
         className="mb-6 max-w-xl"
-        hint="Вакансия или черновик с описанием, кого вы ищете: специализация, грейд, стек"
+        hint={t("Вакансия или черновик с описанием, кого вы ищете: специализация, грейд, стек")}
       >
         <Select
-          placeholder="Без вакансии — по силе профиля"
+          placeholder={t("Без вакансии — по силе профиля")}
           options={(vacancies.data ?? []).map((v) => ({ value: v.id, label: v.title }))}
           value={matchVacancy}
           onChange={(e) => choose(e.target.value)}
@@ -101,8 +104,8 @@ function Catalog({ company }: { company: Company }) {
         className="grid gap-4 md:grid-cols-2"
         empty={{
           icon: <Users className="size-5" />,
-          title: "Подходящих кандидатов пока нет",
-          text: "Снимите часть фильтров или выберите соседнюю категорию.",
+          title: t("Подходящих кандидатов пока нет"),
+          text: t("Снимите часть фильтров или выберите соседнюю категорию."),
         }}
       >
         {(card) => (
@@ -113,7 +116,7 @@ function Catalog({ company }: { company: Company }) {
             action={
               <Button size="sm" onClick={() => setInviteTo(card)}>
                 <Send className="size-3.5" aria-hidden />
-                Пригласить
+                {t("Пригласить")}
               </Button>
             }
           />

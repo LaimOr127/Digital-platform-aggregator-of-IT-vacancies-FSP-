@@ -3,7 +3,7 @@ import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { useWatch, type Control } from "react-hook-form";
 import { insightsApi } from "../../api/endpoints";
 import type { Grade } from "../../api/types";
-import { SALARY_NOTE, formatSalaryRange, labels } from "../../lib/format";
+import { useFormats } from "../../i18n/useFormats";
 import { useDebounced } from "../../lib/useDebounced";
 import { Badge } from "../../ui/Badge";
 import { positionLabel, positionOf, positionTone, type Position } from "../insights/position";
@@ -44,6 +44,7 @@ export function midpoint(min: unknown, max: unknown): number | null {
 }
 
 export function MarketHint({ control }: { control: Control<VacancyFormInput> }) {
+  const { labels, formatSalaryRange, salaryNote: SALARY_NOTE } = useFormats();
   const [grade, skills, salaryMin, salaryMax] = useWatch({
     control,
     name: ["grade", "skills", "salary_min", "salary_max"],

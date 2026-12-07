@@ -1,4 +1,5 @@
 // Состояния списка с курсорной пагинацией: загрузка, ошибка, пусто, «Показать ещё».
+import { useScreenCopy } from "../i18n/useScreenCopy";
 import { AnimatePresence } from "motion/react";
 import type { ComponentProps, ReactNode } from "react";
 import { errorMessage } from "../api/errors";
@@ -17,6 +18,7 @@ type Props<T> = {
 };
 
 export function CursorListView<T>({ query, empty, children, className = "flex flex-col gap-4" }: Props<T>) {
+  const t = useScreenCopy();
   // ошибка без данных — вместо списка; ошибка догрузки — под уже загруженным списком
   if (query.error && !query.data) return <Alert>{errorMessage(query.error)}</Alert>;
   if (!query.data) return <LoadingBlock />;
@@ -38,7 +40,7 @@ export function CursorListView<T>({ query, empty, children, className = "flex fl
       {query.hasNextPage && (
         <div className="mt-6 flex justify-center">
           <Button variant="secondary" onClick={() => query.fetchNextPage()} loading={query.isFetchingNextPage}>
-            Показать ещё
+            {t("Показать ещё")}
           </Button>
         </div>
       )}

@@ -2,6 +2,7 @@
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useForm } from "react-hook-form";
 import { z } from "zod";
+import { useFormats } from "../../../i18n/useFormats";
 import { labels, options } from "../../../lib/format";
 import { applyServerErrors } from "../../../lib/forms";
 import { Button } from "../../../ui/Button";
@@ -23,6 +24,7 @@ type Output = z.output<typeof schema>;
 const FIELDS = Object.keys(schema.shape);
 
 export function TaskDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
+  const { labels } = useFormats();
   const notify = useToast();
   const create = useCreateTask();
   const form = useForm<FormInput, unknown, Output>({

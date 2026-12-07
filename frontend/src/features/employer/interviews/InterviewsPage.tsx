@@ -1,8 +1,9 @@
+import { useScreenCopy } from "../../../i18n/useScreenCopy";
 import { CalendarClock, CheckCircle2, Send, X } from "lucide-react";
 import { useState } from "react";
 import { Link } from "react-router";
 import type { EmployerInterview, InterviewStatus } from "../../../api/types";
-import { formatDateTime, labels } from "../../../lib/format";
+import { useFormats } from "../../../i18n/useFormats";
 import { interviewTone } from "../../../lib/tones";
 import { PageHeader } from "../../../ui/AppShell";
 import { Badge } from "../../../ui/Badge";
@@ -16,14 +17,15 @@ import { useCancelInterview, useInterviews } from "./hooks";
 import { CompleteDialog, OfferDialog } from "./ResultDialogs";
 
 type Filter = InterviewStatus | "all";
-const FILTERS: { value: Filter; label: string }[] = [
+const FILTERS = [
   { value: "all", label: "Все" },
   { value: "invited", label: "Ждут ответа" },
   { value: "scheduled", label: "Назначены" },
   { value: "completed", label: "Состоялись" },
-];
+] as const satisfies readonly { value: Filter; label: string }[];
 
 export function InterviewsPage() {
+  const t = useScreenCopy();
   const [filter, setFilter] = useState<Filter>("all");
   const [cancelling, setCancelling] = useState<EmployerInterview | null>(null);
   const [completing, setCompleting] = useState<EmployerInterview | null>(null);
@@ -35,18 +37,18 @@ export function InterviewsPage() {
   return (
     <>
       <PageHeader
-        title="Собеседования"
-        text="Назначьте собеседование по принятому приглашению или отклику (раздел «Приглашения и отклики»), отметьте итог — после успешного собеседования отправьте оффер."
+        title={t("Собеседования")}
+        text={t("Назначьте собеседование по принятому приглашению или отклику (раздел «Приглашения и отклики»), отметьте итог — после успешного собеседования отправьте оффер.")}
       />
       <div className="mb-6 overflow-x-auto">
-        <Segmented label="Статус собеседований" value={filter} options={FILTERS} onChange={setFilter} />
+        <Segmented label={t("Статус собеседований")} value={filter} options={FILTERS.map(({ value, label }) => ({ value, label: t(label) }))} onChange={setFilter} />
       </div>
       <CursorListView
         query={interviews}
         empty={{
           icon: <CalendarClock className="size-5" />,
-          title: "Собеседований пока нет",
-          text: "Откройте каталог, выберите подходящего кандидата и пригласите его на собеседование.",
+          title: t("Собеседований пока нет"),
+          text: t("Откройте каталог, выберите подходящего кандидата и пригласите его на собеседование."),
         }}
       >
         {(interview) => (
@@ -61,15 +63,15 @@ export function InterviewsPage() {
       </CursorListView>
       <ConfirmDialog
         open={cancelling !== null}
-        title="Отменить собеседование?"
-        confirmLabel="Отменить"
+        title={t("Отменить собеседование?")}
+        confirmLabel={t("Отменить")}
         pending={cancel.isPending}
         onClose={() => setCancelling(null)}
         onConfirm={() =>
-          cancelling && run(cancel, { id: cancelling.id, reason: "" }, "Собеседование отменено", () => setCancelling(null))
+          cancelling && run(cancel, { id: cancelling.id, reason: "" }, t("Собеседование отменено"), () => setCancelling(null))
         }
       >
-        Кандидат получит письмо об отмене.
+        {t("Кандидат получит письмо об отмене.")}
       </ConfirmDialog>
       <CompleteDialog key={`c-${completing?.id}`} interview={completing} onClose={() => setCompleting(null)} />
       <OfferDialog key={`o-${offering?.id}`} interview={offering} onClose={() => setOffering(null)} />
@@ -80,6 +82,8 @@ export function InterviewsPage() {
 type RowProps = { interview: EmployerInterview; onCancel: () => void; onComplete: () => void; onOffer: () => void };
 
 function InterviewRow({ interview, onCancel, onComplete, onOffer }: RowProps) {
+  const t = useScreenCopy();
+  const { formatDateTime, labels } = useFormats();
   const active = interview.status === "invited" || interview.status === "scheduled";
   const held = interview.status === "scheduled" && interview.scheduled_at && new Date(interview.scheduled_at) <= new Date();
   const passed = interview.status === "completed" && interview.result === "passed";
@@ -88,10 +92,10 @@ function InterviewRow({ interview, onCancel, onComplete, onOffer }: RowProps) {
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0 flex-1">
           <p className="text-xs text-muted">
-            Кандидат #{interview.candidate?.anon_id.slice(0, 6).toUpperCase() ?? "скрыт"} · {interview.vacancy_title}
+            {t("Кандидат #")}{interview.candidate?.anon_id.slice(0, 6).toUpperCase() ?? t("скрыт")} · {interview.vacancy_title}
           </p>
-          <h3 className="mt-0.5 font-semibold">{interview.candidate?.title ?? "Должность не указана"}</h3>
-          <p className="mt-1 text-xs text-muted">Приглашение от {formatDateTime(interview.created_at)}</p>
+          <h3 className="mt-0.5 font-semibold">{interview.candidate?.title ?? t("Должность не указана")}</h3>
+          <p className="mt-1 text-xs text-muted">{t("Приглашение от") + " "}{formatDateTime(interview.created_at)}</p>
         </div>
         <div className="flex flex-wrap gap-2">
           <Badge tone={interviewTone[interview.status]}>{labels.interviewStatus[interview.status]}</Badge>
@@ -105,24 +109,24 @@ function InterviewRow({ interview, onCancel, onComplete, onOffer }: RowProps) {
         {active && (
           <Button variant="ghost" size="sm" onClick={onCancel}>
             <X className="size-3.5" aria-hidden />
-            Отменить
+            {t("Отменить")}
           </Button>
         )}
         {held && (
           <Button size="sm" onClick={onComplete}>
             <CheckCircle2 className="size-3.5" aria-hidden />
-            Отметить итог
+            {t("Отметить итог")}
           </Button>
         )}
         {passed && !interview.offer_id && (
           <Button size="sm" onClick={onOffer}>
             <Send className="size-3.5" aria-hidden />
-            Отправить оффер
+            {t("Отправить оффер")}
           </Button>
         )}
         {interview.offer_id && (
           <Link to="/company/offers" className={buttonClasses("secondary", "sm")}>
-            Оффер отправлен — к офферам
+            {t("Оффер отправлен — к офферам")}
           </Link>
         )}
       </div>

@@ -2,11 +2,12 @@
 import { ArrowRight, BadgeCheck } from "lucide-react";
 import type { Growth, SkillShare } from "../../../api/types";
 import { fspEnabled } from "../../../lib/deployment";
-import { labels } from "../../../lib/format";
+import { useFormats } from "../../../i18n/useFormats";
 import { Card, CardTitle } from "../../../ui/Card";
 import { compactMoney } from "../../insights/scale";
 
 export function GrowthCard({ growth }: { growth: Growth }) {
+  const { labels } = useFormats();
   const current = growth.current_grade ? labels.grade[growth.current_grade] : "—";
   const target = growth.target_grade ? labels.grade[growth.target_grade] : null;
   return (

@@ -1,4 +1,5 @@
 // Модальное окно на нативном <dialog>: фокус-ловушка, Esc и доступность — из браузера.
+import { useScreenCopy } from "../i18n/useScreenCopy";
 import { X } from "lucide-react";
 import { useId, useLayoutEffect, useRef, type ReactNode } from "react";
 
@@ -14,6 +15,7 @@ type Props = {
 };
 
 export function Dialog({ open, title, onClose, children, wide, mobileSheet, busy }: Props) {
+  const t = useScreenCopy();
   const ref = useRef<HTMLDialogElement>(null);
   const titleId = useId();
   const close = () => {
@@ -53,7 +55,7 @@ export function Dialog({ open, title, onClose, children, wide, mobileSheet, busy
               type="button"
               onClick={close}
               disabled={busy}
-              aria-label="Закрыть"
+              aria-label={t("Закрыть")}
               className="grid size-11 shrink-0 place-items-center rounded-md text-muted hover:bg-surface-2 hover:text-fg disabled:opacity-40"
             >
               <X className="size-4" />

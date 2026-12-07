@@ -15,21 +15,26 @@ import type {
   VerificationTier,
   WorkFormat,
 } from "../api/types";
+import type { Locale } from "../i18n/LocaleProvider";
 
 const money = new Intl.NumberFormat("ru-RU", { maximumFractionDigits: 0 });
-const date = new Intl.DateTimeFormat("ru-RU", { day: "numeric", month: "short", year: "numeric" });
-const dateTime = new Intl.DateTimeFormat("ru-RU", {
-  day: "numeric",
-  month: "short",
-  hour: "2-digit",
-  minute: "2-digit",
-});
+const languageTags = { ru: "ru-RU", en: "en-US" };
+const dateFields = { day: "numeric", month: "short" } as const;
+const englishNumber = new Intl.NumberFormat("en-US", { maximumFractionDigits: 0 });
+const englishRubles = new Intl.NumberFormat("en-US", { style: "currency", currency: "RUB", currencyDisplay: "code", maximumFractionDigits: 0 });
+const yearsInEnglish = new Intl.NumberFormat("en-US", { style: "unit", unit: "year", unitDisplay: "long" });
 const DAY_MS = 86_400_000;
 
 /** Все суммы в сервисе — до вычета налогов (вакансии, приглашения, офферы, ожидания). */
 export const SALARY_NOTE = "до вычета налогов";
 
-export function formatSalaryRange(min?: number | null, max?: number | null): string {
+export function formatSalaryRange(min?: number | null, max?: number | null, locale: Locale = "ru"): string {
+  if (locale === "en") {
+    if (min && max) return `${englishRubles.format(min)} – ${englishNumber.format(max)}`;
+    if (min) return `From ${englishRubles.format(min)}`;
+    if (max) return `Up to ${englishRubles.format(max)}`;
+    return "Not specified";
+  }
   if (min && max) return `${money.format(min)} – ${money.format(max)} ₽`;
   if (min) return `от ${money.format(min)} ₽`;
   if (max) return `до ${money.format(max)} ₽`;
@@ -37,7 +42,8 @@ export function formatSalaryRange(min?: number | null, max?: number | null): str
 }
 
 /** Стаж: «3,4 года», «1 год», «5 лет» (дробное — всегда «года»). */
-export function formatYears(years: number): string {
+export function formatYears(years: number, locale: Locale = "ru"): string {
+  if (locale === "en") return yearsInEnglish.format(years);
   if (!Number.isInteger(years)) return `${String(years).replace(".", ",")} года`;
   const last = years % 10;
   const lastTwo = years % 100;
@@ -46,12 +52,17 @@ export function formatYears(years: number): string {
   return `${years} ${word}`;
 }
 
-export function formatDate(iso: string): string {
-  return date.format(new Date(iso));
+export function formatDate(iso: string, locale: Locale = "ru", timeZone?: string): string {
+  return new Intl.DateTimeFormat(languageTags[locale], { ...dateFields, year: "numeric", timeZone }).format(new Date(iso));
 }
 
-export function formatDateTime(iso: string): string {
-  return dateTime.format(new Date(iso));
+export function formatDateTime(iso: string, locale: Locale = "ru", timeZone?: string): string {
+  return new Intl.DateTimeFormat(languageTags[locale], {
+    ...dateFields,
+    hour: "2-digit",
+    minute: "2-digit",
+    timeZone,
+  }).format(new Date(iso));
 }
 
 export function daysLeft(iso: string | null | undefined, now: Date = new Date()): number | null {
@@ -147,6 +158,34 @@ export const labels = {
     resume_parsed: "Подтверждено резюме",
     verified_fsp: "Подтверждено ФСП",
   } satisfies Record<VerificationTier, string>,
+};
+
+export const englishLabels: typeof labels = {
+  specialization: {
+    backend: "Backend development",
+    frontend: "Frontend development",
+    mobile: "Mobile development",
+    data: "Data and machine learning",
+    devops: "DevOps and infrastructure",
+    qa: "Quality assurance",
+    security: "Information security",
+  },
+  grade: { intern: "Intern", junior: "Junior", middle: "Middle", senior: "Senior", lead: "Lead" },
+  workFormat: { office: "On-site", hybrid: "Hybrid", remote: "Remote" },
+  education: {
+    secondary: "Secondary education", vocational: "Vocational education", incomplete_higher: "Some university study",
+    bachelor: "Bachelor’s degree", specialist: "Specialist degree", master: "Master’s degree", phd: "Doctorate",
+  },
+  vacancyStatus: { draft: "Draft", active: "Published", closed: "Closed", blocked: "Blocked" },
+  companyStatus: { pending: "Under review", approved: "Approved", blocked: "Blocked" },
+  applicationStatus: { sent: "Sent", viewed: "Viewed", accepted: "Accepted", declined: "Declined", withdrawn: "Withdrawn", expired: "Expired" },
+  offerStatus: { sent: "Awaiting reply", accepted: "Accepted", declined: "Declined", withdrawn: "Withdrawn", expired: "Expired" },
+  searchStatus: { active: "Actively looking", open: "Open to offers", closed: "Not looking" },
+  interviewStatus: { invited: "Awaiting time selection", scheduled: "Scheduled", declined: "Candidate declined", cancelled: "Cancelled", completed: "Completed", expired: "Expired" },
+  interviewResult: { passed: "Passed", failed: "Unsuccessful" },
+  interviewFormat: { online: "Online", office: "On-site" },
+  role: { candidate: "Candidate", employer: "Employer", admin: "Administrator" },
+  tier: { self_declared: "Self-reported", resume_parsed: "Résumé verified", verified_fsp: "FSP verified" },
 };
 
 export const tierLabels: Record<string, string> = {

@@ -6,7 +6,7 @@ import { useParams } from "react-router";
 import { ApiError, errorMessage } from "../../api/errors";
 import { publicApi } from "../../api/endpoints";
 import type { PassportPayload, PassportVerify } from "../../api/types";
-import { formatDate, labels } from "../../lib/format";
+import { useFormats } from "../../i18n/useFormats";
 import { Alert } from "../../ui/Alert";
 import { Badge } from "../../ui/Badge";
 import { Button } from "../../ui/Button";
@@ -49,6 +49,7 @@ export default function PublicPassport() {
 }
 
 function PassportView({ passport }: { passport: PassportVerify }) {
+  const { labels, formatDate } = useFormats();
   const p = passport.payload as PassportPayload | null;
   if (!p) {
     return (

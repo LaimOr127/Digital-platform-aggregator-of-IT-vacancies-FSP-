@@ -1,12 +1,13 @@
 // Состояние кандидата: категория, на какие грейды можно пройти тест, история попыток.
 import { Award, Lock, PlayCircle } from "lucide-react";
 import type { AssessmentState, AttemptResult, Grade } from "../../../api/types";
-import { formatDate, formatDateTime, labels } from "../../../lib/format";
+import { useFormats } from "../../../i18n/useFormats";
 import { Badge } from "../../../ui/Badge";
 import { Button } from "../../../ui/Button";
 import { Card, CardTitle } from "../../../ui/Card";
 
 export function CategoryCard({ state }: { state: AssessmentState }) {
+  const { formatDate } = useFormats();
   const category = state.category;
   if (!category) {
     return (
@@ -41,6 +42,7 @@ export function CategoryCard({ state }: { state: AssessmentState }) {
 type OptionsProps = { state: AssessmentState; starting: Grade | null; onStart: (grade: Grade) => void };
 
 export function GradeOptions({ state, starting, onStart }: OptionsProps) {
+  const { labels, formatDate } = useFormats();
   return (
     <Card>
       <CardTitle>Пройти тест</CardTitle>
@@ -81,6 +83,7 @@ export function GradeOptions({ state, starting, onStart }: OptionsProps) {
 }
 
 export function History({ history }: { history: AttemptResult[] }) {
+  const { labels, formatDateTime } = useFormats();
   if (history.length === 0) return null;
   return (
     <Card>

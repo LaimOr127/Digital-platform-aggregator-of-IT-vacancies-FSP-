@@ -1,7 +1,8 @@
 import { Award, BadgeCheck, MapPin } from "lucide-react";
 import type { ReactNode } from "react";
 import type { AiReview, CandidateCard } from "../../../api/types";
-import { formatYears, labels, tierLabels } from "../../../lib/format";
+import { useFormats } from "../../../i18n/useFormats";
+import { tierLabels } from "../../../lib/format";
 import { cn } from "../../../lib/cn";
 import { searchTone, tierTone } from "../../../lib/tones";
 import { Badge } from "../../../ui/Badge";
@@ -17,6 +18,7 @@ const MAX_ACHIEVEMENTS = 3;
 type Props = { card: CandidateCard; action?: ReactNode; className?: string; aiReview?: AiReview };
 
 export function CandidateCardView({ card, action, className, aiReview }: Props) {
+  const { labels, formatYears } = useFormats();
   const meta = [
     card.specialization ? labels.specialization[card.specialization] : null,
     card.experience_years !== null ? `стаж ${formatYears(card.experience_years)}` : null,
@@ -104,6 +106,7 @@ export function CandidateCardView({ card, action, className, aiReview }: Props) 
 
 /** Категория по итогам теста или пометка, что грейд только заявлен. */
 function CategoryLine({ card }: { card: CandidateCard }) {
+  const { labels } = useFormats();
   if (card.category) {
     return (
       <p className="flex flex-wrap items-center gap-2 text-sm">

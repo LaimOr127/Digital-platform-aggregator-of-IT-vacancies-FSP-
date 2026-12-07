@@ -16,7 +16,7 @@
 .landing-header nav {
   display: flex;
   align-items: center;
-  gap: 2rem;
+  gap: clamp(0.35rem, 2vw, 1.5rem);
 }
 .landing-nav-link,
 .landing-text-link {
@@ -334,6 +334,7 @@
   }
   .landing-header {
     min-height: 76px;
+    gap: 0.5rem;
   }
   .landing-nav-link {
     display: none;

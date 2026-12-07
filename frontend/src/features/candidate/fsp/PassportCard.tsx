@@ -1,7 +1,7 @@
 import { Copy, ExternalLink, FileBadge, RotateCw, ShieldOff } from "lucide-react";
 import { useState } from "react";
 import type { Passport, PassportPayload, VerificationTier } from "../../../api/types";
-import { formatDate, labels } from "../../../lib/format";
+import { useFormats } from "../../../i18n/useFormats";
 import { Alert } from "../../../ui/Alert";
 import { Button, buttonClasses } from "../../../ui/Button";
 import { Card, CardTitle } from "../../../ui/Card";
@@ -18,6 +18,7 @@ type Props = { passport: Passport | null; tier: VerificationTier };
 
 /** Паспорт навыков: проверяемая ссылка для работодателей на любой площадке. */
 export function PassportCard({ passport, tier }: Props) {
+  const { labels } = useFormats();
   const run = useAction();
   const issue = useIssuePassport();
   const [showName, setShowName] = useState(false);
@@ -70,6 +71,7 @@ export function PassportCard({ passport, tier }: Props) {
 }
 
 function ActivePassport({ passport }: { passport: Passport }) {
+  const { formatDate } = useFormats();
   const notify = useToast();
   const run = useAction();
   const revoke = useRevokePassport();

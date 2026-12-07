@@ -1,32 +1,26 @@
 import { ArrowRight, Compass, X } from "lucide-react";
 import { useId, useRef, useState } from "react";
 import { Link } from "react-router";
+import { interpolate, useLocale } from "../../i18n/LocaleProvider";
 import { Button, buttonClasses } from "../../ui/Button";
 import "./firstSteps.css";
 
-const guides = {
-  candidate: [
-    { title: "Заполните профиль", text: "Добавьте опыт и навыки вручную или загрузите резюме. Проверьте данные перед сохранением.", to: "/app", action: "Открыть профиль" },
-    { title: "Подберите вакансию", text: "Укажите специализацию или формат работы. Откройте вакансию и прочитайте условия.", to: "/app/vacancies", action: "Посмотреть вакансии" },
-    { title: "Отправьте отклик", text: "Откройте подходящую вакансию и откликнитесь. Можно приложить сопроводительное письмо.", to: "/app/vacancies", action: "Посмотреть вакансии" },
-    { title: "Проверьте ответ", text: "Откройте «Мои отклики», чтобы увидеть статус и ответ компании.", to: "/app/responses", action: "Открыть мои отклики" },
-  ],
-  employer: [
-    { title: "Создайте вакансию", text: "Укажите задачи, требования и условия. Черновик можно изменить перед публикацией.", to: "/company", action: "Открыть вакансии" },
-    { title: "Опубликуйте вакансию", text: "Если компания прошла проверку, опубликуйте черновик и скопируйте ссылку на вакансию.", to: "/company", action: "Открыть вакансии" },
-    { title: "Посмотрите отклики", text: "Выберите вакансию, чтобы увидеть отклики, и ответьте подходящим кандидатам.", to: "/company/applications", action: "Открыть отклики" },
-    { title: "Предложите собеседование", text: "Откройте раздел собеседований и предложите кандидату несколько вариантов времени.", to: "/company/interviews", action: "Открыть собеседования" },
-  ],
+const guideRoutes = {
+  candidate: ["/app", "/app/vacancies", "/app/vacancies", "/app/responses"],
+  employer: ["/company", "/company", "/company/applications", "/company/interviews"],
 };
 
-export function FirstSteps({ role }: { role: keyof typeof guides }) {
+type GuideRole = keyof typeof guideRoutes;
+
+export function FirstSteps({ role }: { role: GuideRole }) {
+  const { messages: { common, onboarding } } = useLocale();
   const id = useId();
   const launcher = useRef<HTMLButtonElement>(null);
   const next = useRef<HTMLButtonElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
   const [expanded, setExpanded] = useState(false);
   const [step, setStep] = useState(0);
-  const steps = guides[role];
+  const steps = onboarding[role];
   const current = steps[step];
   const last = step === steps.length - 1;
 
@@ -55,7 +49,7 @@ export function FirstSteps({ role }: { role: keyof typeof guides }) {
       <div className="first-steps-header">
         <h2 id={id + "-title"} tabIndex={-1} ref={heading}>
           <Compass className="first-steps-mark" aria-hidden />
-          Первые шаги
+          {onboarding.title}
         </h2>
         <button
           type="button"
@@ -65,7 +59,7 @@ export function FirstSteps({ role }: { role: keyof typeof guides }) {
           aria-controls={id}
           onClick={expanded ? () => close() : open}
         >
-          {expanded ? <><X size={16} aria-hidden /> Закрыть</> : step > 0 ? "Продолжить подсказки" : "Открыть подсказки"}
+          {expanded ? <><X size={16} aria-hidden /> {common.close}</> : step > 0 ? onboarding.resume : onboarding.open}
         </button>
       </div>
       <div id={id} hidden={!expanded}>
@@ -76,19 +70,19 @@ export function FirstSteps({ role }: { role: keyof typeof guides }) {
               <h3>{current.title}</h3>
               <p>{current.text}</p>
             </div>
-            <p className="sr-only" role="status">{`Подсказка ${step + 1} из ${steps.length}. ${current.title}. ${current.text}`}</p>
+            <p className="sr-only" role="status">{interpolate(onboarding.status, { step: step + 1, total: steps.length, title: current.title, text: current.text })}</p>
             <div className="first-steps-actions">
-              <Link to={current.to} className={buttonClasses("primary", "sm")}>
+              <Link to={guideRoutes[role][step]} className={buttonClasses("primary", "sm")}>
                 {current.action}<ArrowRight size={16} aria-hidden />
               </Link>
               {step > 0 && <Button variant="ghost" size="sm" onClick={() => {
                 if (step === 1) next.current?.focus();
                 setStep(step - 1);
-              }}>Назад</Button>}
+              }}>{common.back}</Button>}
               <button type="button" ref={next} className={buttonClasses("secondary", "sm")} onClick={() => last ? close(true) : setStep(step + 1)}>
-                {last ? "Закончить просмотр" : "Следующая подсказка"}
+                {last ? onboarding.done : onboarding.next}
               </button>
-              <Button variant="ghost" size="sm" onClick={() => close(true)}>Пропустить обучение</Button>
+              <Button variant="ghost" size="sm" onClick={() => close(true)}>{onboarding.skip}</Button>
             </div>
           </div>
         )}

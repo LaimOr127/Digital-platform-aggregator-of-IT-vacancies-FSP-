@@ -2,7 +2,7 @@
 import type { CatalogCategory, Grade, Specialization } from "../../../api/types";
 import { cn } from "../../../lib/cn";
 import { GRADES } from "../../../lib/fields";
-import { labels } from "../../../lib/format";
+import { useFormats } from "../../../i18n/useFormats";
 
 type Props = {
   categories: CatalogCategory[];
@@ -19,6 +19,7 @@ export function recommendedCategories(specialization: Specialization, grade: Gra
 }
 
 export function CategoryGrid({ categories, selected, recommended = [], onSelect }: Props) {
+  const { labels } = useFormats();
   const bySlug = new Map(categories.map((c) => [c.slug, c]));
   const specializations = [...new Set(categories.map((c) => c.specialization))];
   return (
@@ -73,6 +74,7 @@ type CellProps = {
 };
 
 function Cell({ category, spec, grade, selected, recommended, onSelect }: CellProps) {
+  const { labels } = useFormats();
   const count = category?.candidates ?? 0;
   const slug = `${spec}:${grade}`;
   const active = selected === slug;

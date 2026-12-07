@@ -1,4 +1,5 @@
 // Профиль компании: его видит кандидат в приглашении и в вакансии.
+import { useScreenCopy } from "../../i18n/useScreenCopy";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useForm } from "react-hook-form";
@@ -29,12 +30,13 @@ type Output = z.output<typeof schema>;
 const FIELDS = Object.keys(schema.shape);
 
 export function CompanyPage() {
+  const t = useScreenCopy();
   const company = useCompany();
   return (
     <>
       <PageHeader
-        title="Профиль компании"
-        text="Кандидат видит его в приглашении и в вакансии: чем занимается компания и как с вами связаться."
+        title={t("Профиль компании")}
+        text={t("Кандидат видит его в приглашении и в вакансии: чем занимается компания и как с вами связаться.")}
       />
       {company.data ? <CompanyForm company={company.data} /> : <LoadingBlock />}
     </>
@@ -42,6 +44,7 @@ export function CompanyPage() {
 }
 
 function CompanyForm({ company }: { company: Company }) {
+  const t = useScreenCopy();
   const notify = useToast();
   const client = useQueryClient();
   const save = useMutation({
@@ -64,7 +67,7 @@ function CompanyForm({ company }: { company: Company }) {
   const onSubmit = form.handleSubmit(async (values) => {
     try {
       await save.mutateAsync(values);
-      notify("Профиль компании сохранён");
+      notify(t("Профиль компании сохранён"));
     } catch (err) {
       const message = applyServerErrors(err, form.setError, FIELDS);
       if (message) notify(message, "error");
@@ -74,30 +77,30 @@ function CompanyForm({ company }: { company: Company }) {
   return (
     <Card className="max-w-3xl">
       <form onSubmit={onSubmit} noValidate className="grid gap-5 sm:grid-cols-2">
-        <Field label="Название" error={errors.name?.message}>
+        <Field label={t("Название")} error={errors.name?.message}>
           <Input {...form.register("name")} />
         </Field>
-        <Field label="Направление деятельности" error={errors.industry?.message}>
-          <Input placeholder="Финтех, e-commerce, госсектор…" {...form.register("industry")} />
+        <Field label={t("Направление деятельности")} error={errors.industry?.message}>
+          <Input placeholder={t("Финтех, e-commerce, госсектор…")} {...form.register("industry")} />
         </Field>
-        <Field label="Сайт" error={errors.website?.message} className="sm:col-span-2">
+        <Field label={t("Сайт")} error={errors.website?.message} className="sm:col-span-2">
           <Input type="url" placeholder="https://company.ru" {...form.register("website")} />
         </Field>
-        <Field label="О компании" error={errors.description?.message} className="sm:col-span-2">
-          <Textarea rows={5} placeholder="Продукт, команда, стек, как устроена работа" {...form.register("description")} />
+        <Field label={t("О компании")} error={errors.description?.message} className="sm:col-span-2">
+          <Textarea rows={5} placeholder={t("Продукт, команда, стек, как устроена работа")} {...form.register("description")} />
         </Field>
-        <Field label="Email для кандидатов" error={errors.contact_email?.message}>
+        <Field label={t("Email для кандидатов")} error={errors.contact_email?.message}>
           <Input type="email" {...form.register("contact_email")} />
         </Field>
-        <Field label="Телефон" error={errors.contact_phone?.message}>
+        <Field label={t("Телефон")} error={errors.contact_phone?.message}>
           <Input type="tel" {...form.register("contact_phone")} />
         </Field>
-        <Field label="Telegram" error={errors.contact_telegram?.message} hint="Подставится в приглашения как способ связи">
+        <Field label="Telegram" error={errors.contact_telegram?.message} hint={t("Подставится в приглашения как способ связи")}>
           <Input placeholder="@hr_company" {...form.register("contact_telegram")} />
         </Field>
         <div className="flex items-end justify-end">
           <Button type="submit" loading={isSubmitting}>
-            Сохранить
+            {t("Сохранить")}
           </Button>
         </div>
       </form>

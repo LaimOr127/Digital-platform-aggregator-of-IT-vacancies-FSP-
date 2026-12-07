@@ -1,3 +1,4 @@
+import { useScreenCopy } from "../../../i18n/useScreenCopy";
 import { TrendingUp } from "lucide-react";
 import { Link } from "react-router";
 import { ApiError, errorMessage } from "../../../api/errors";
@@ -11,6 +12,7 @@ import { useGrowth, useSalaryRadar } from "./hooks";
 import { LadderCard, SalaryCard } from "./SalaryCard";
 
 export function InsightsPage() {
+  const t = useScreenCopy();
   const radar = useSalaryRadar();
   const growth = useGrowth();
   // 409 — в профиле нет грейда: это подсказка заполнить профиль, а не сбой
@@ -21,19 +23,19 @@ export function InsightsPage() {
   return (
     <>
       <PageHeader
-        title="Рост и зарплаты"
-        text="Сколько платят специалистам вашего уровня и стека и что подтянуть до следующего грейда — по вакансиям, офферам и анкетам платформы."
+        title={t("Рост и зарплаты")}
+        text={t("Сколько платят специалистам вашего уровня и стека и что подтянуть до следующего грейда — по вакансиям, офферам и анкетам платформы.")}
       />
       {error && <Alert>{errorMessage(error)}</Alert>}
       {!error && (radar.isPending || growth.isPending) && <LoadingBlock />}
       {!error && noGrade && (
         <EmptyState
           icon={<TrendingUp className="size-5" aria-hidden />}
-          title="Укажите грейд и навыки"
-          text="Радар и путь роста строятся от вашего уровня и стека — заполните их в профиле."
+          title={t("Укажите грейд и навыки")}
+          text={t("Радар и путь роста строятся от вашего уровня и стека — заполните их в профиле.")}
           action={
             <Link to="/app" className={buttonClasses("primary", "md")}>
-              Заполнить профиль
+              {t("Заполнить профиль")}
             </Link>
           }
         />

@@ -1,4 +1,5 @@
 // Поля форм: подпись, подсказка и ошибка связаны с полем через aria-атрибуты.
+import { useScreenCopy } from "../i18n/useScreenCopy";
 import {
   cloneElement,
   useId,
@@ -54,6 +55,7 @@ export function Input({ className, ...rest }: InputHTMLAttributes<HTMLInputEleme
 
 /** Пароль с кнопкой «показать / скрыть». */
 export function PasswordInput({ className, ...props }: InputHTMLAttributes<HTMLInputElement>) {
+  const t = useScreenCopy();
   const [visible, setVisible] = useState(false);
   return (
     <div className="relative">
@@ -62,7 +64,7 @@ export function PasswordInput({ className, ...props }: InputHTMLAttributes<HTMLI
         type="button"
         className="absolute inset-y-0 right-0 flex w-10 items-center justify-center text-muted hover:text-fg"
         onClick={() => setVisible((value) => !value)}
-        aria-label={visible ? "Скрыть пароль" : "Показать пароль"}
+        aria-label={visible ? t("Скрыть пароль") : t("Показать пароль")}
       >
         {visible ? <EyeOff className="size-4" aria-hidden /> : <Eye className="size-4" aria-hidden />}
       </button>

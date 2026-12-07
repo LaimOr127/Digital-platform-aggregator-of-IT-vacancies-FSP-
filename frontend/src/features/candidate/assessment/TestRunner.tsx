@@ -5,7 +5,7 @@ import { useCallback, useEffect, useId, useRef, useState } from "react";
 import type { Attempt, AttemptResult, Question } from "../../../api/types";
 import { errorMessage } from "../../../api/errors";
 import { useContentGuard, useFocusGuard } from "../../../lib/contentGuard";
-import { labels } from "../../../lib/format";
+import { useFormats } from "../../../i18n/useFormats";
 import { Badge } from "../../../ui/Badge";
 import { Button } from "../../../ui/Button";
 import { Card } from "../../../ui/Card";
@@ -19,6 +19,7 @@ import { useReportViolation, useSubmitAttempt } from "./hooks";
 type Props = { attempt: Attempt; onFinished: (result: AttemptResult) => void };
 
 export function TestRunner({ attempt, onFinished }: Props) {
+  const { labels } = useFormats();
   const [answers, setAnswers] = useState<(string | null)[]>(() => attempt.questions.map(() => null));
   const [confirming, setConfirming] = useState(false);
   const submit = useSubmitAttempt();

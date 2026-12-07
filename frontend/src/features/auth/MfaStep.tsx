@@ -1,3 +1,4 @@
+import { useScreenCopy } from "../../i18n/useScreenCopy";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { KeyRound, ShieldCheck } from "lucide-react";
 import { useState, type FormEventHandler, type ReactNode } from "react";
@@ -55,6 +56,7 @@ export function MfaStep({ challenge, onRestart }: Props) {
 type EnrollProps = { mfaToken: string; onReady: (setup: MfaSetup) => void; onRestart: () => void };
 
 function EnrollForm({ mfaToken, onReady, onRestart }: EnrollProps) {
+  const t = useScreenCopy();
   const [error, setError] = useState<Failure | null>(null);
   const form = useForm({ resolver: zodResolver(enrollSchema), defaultValues: { enrollment: "" } });
   const onSubmit = form.handleSubmit(async ({ enrollment }) => {
@@ -66,7 +68,7 @@ function EnrollForm({ mfaToken, onReady, onRestart }: EnrollProps) {
     }
   });
   return (
-    <StepForm onSubmit={onSubmit} error={error} onRestart={onRestart} submitting={form.formState.isSubmitting} label="Продолжить">
+    <StepForm onSubmit={onSubmit} error={error} onRestart={onRestart} submitting={form.formState.isSubmitting} label={t("Продолжить")}>
       <Field label="Код подключения" error={form.formState.errors.enrollment?.message}>
         <Input autoFocus autoComplete="off" spellCheck={false} className="font-mono" {...form.register("enrollment")} />
       </Field>
@@ -75,6 +77,7 @@ function EnrollForm({ mfaToken, onReady, onRestart }: EnrollProps) {
 }
 
 function CodeForm({ mfaToken, onRestart }: { mfaToken: string; onRestart: () => void }) {
+  const t = useScreenCopy();
   const { signIn } = useAuth();
   const [error, setError] = useState<Failure | null>(null);
   const form = useForm({ resolver: zodResolver(codeSchema), defaultValues: { code: "" } });
@@ -88,7 +91,7 @@ function CodeForm({ mfaToken, onRestart }: { mfaToken: string; onRestart: () => 
     }
   });
   return (
-    <StepForm onSubmit={onSubmit} error={error} onRestart={onRestart} submitting={form.formState.isSubmitting} label="Войти">
+    <StepForm onSubmit={onSubmit} error={error} onRestart={onRestart} submitting={form.formState.isSubmitting} label={t("Войти")}>
       <Field label="Код из приложения" error={form.formState.errors.code?.message}>
         <Input
           autoFocus

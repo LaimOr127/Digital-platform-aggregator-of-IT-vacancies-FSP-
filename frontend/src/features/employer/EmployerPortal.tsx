@@ -1,7 +1,10 @@
+import { useScreenCopy } from "../../i18n/useScreenCopy";
 import { Route, Routes } from "react-router";
+import { useLocale } from "../../i18n/LocaleProvider";
+import { SettingsPage } from "../settings/SettingsPage";
 import { employerApi } from "../../api/endpoints";
 import type { Company } from "../../api/types";
-import { labels } from "../../lib/format";
+import { useFormats } from "../../i18n/useFormats";
 import { companyTone } from "../../lib/tones";
 import { Alert } from "../../ui/Alert";
 import { useNews } from "../../lib/news";
@@ -16,14 +19,14 @@ import { EmployerOffersPage } from "./offers/EmployerOffersPage";
 import { TasksPage } from "./tasks/TasksPage";
 import { VacanciesPage } from "./VacanciesPage";
 
-const NAV: NavItem[] = [
-  { to: "/company", label: "Вакансии", end: true },
-  { to: "/company/catalog", label: "Каталог кандидатов" },
-  { to: "/company/applications", label: "Приглашения и отклики" },
-  { to: "/company/tasks", label: "Задачи" },
-  { to: "/company/interviews", label: "Собеседования" },
-  { to: "/company/offers", label: "Офферы" },
-  { to: "/company/profile", label: "Компания" },
+const navItems = (copy: ReturnType<typeof useLocale>["messages"]["nav"]): NavItem[] => [
+  { to: "/company", label: copy.employerVacancies, end: true },
+  { to: "/company/catalog", label: copy.catalog },
+  { to: "/company/applications", label: copy.applications },
+  { to: "/company/tasks", label: copy.tasks },
+  { to: "/company/interviews", label: copy.interviews },
+  { to: "/company/offers", label: copy.offers },
+  { to: "/company/profile", label: copy.company },
 ];
 
 /** Разделы с индикатором нового: где видны их события. */
@@ -35,16 +38,18 @@ const NEWS_PATHS = {
 };
 
 export default function EmployerPortal() {
+  const { messages } = useLocale();
   const company = useCompany();
   const news = useNews("employer", employerApi.updates, employerApi.markSeen, NEWS_PATHS);
   const renewDue = useRenewDue();
   // вакансии к продлению держат точку, пока их не продлят
-  const nav = NAV.map((item) => ({ ...item, dot: item.to === "/company" ? renewDue > 0 : news[item.to] }));
+  const nav = navItems(messages.nav).map((item) => ({ ...item, dot: item.to === "/company" ? renewDue > 0 : news[item.to] }));
   return (
     <AppShell nav={nav}>
       {company.data && <CompanyBanner company={company.data} />}
       <Routes>
         <Route index element={<VacanciesPage />} />
+        <Route path="settings" element={<SettingsPage />} />
         <Route path="catalog" element={<CatalogPage company={company.data} />} />
         <Route path="applications" element={<ApplicationsPage />} />
         <Route path="tasks" element={<TasksPage company={company.data} />} />
@@ -58,6 +63,8 @@ export default function EmployerPortal() {
 }
 
 function CompanyBanner({ company }: { company: Company }) {
+  const { labels } = useFormats();
+  const t = useScreenCopy();
   return (
     <div className="mb-8 flex flex-col gap-4">
       <div className="flex flex-wrap items-center gap-3">
@@ -66,12 +73,11 @@ function CompanyBanner({ company }: { company: Company }) {
       </div>
       {company.status === "pending" && (
         <Alert tone="warn">
-          Компания на проверке у модератора. Готовьте черновики вакансий — публикация, каталог и приглашения откроются
-          сразу после проверки.
+          {t("Компания на проверке у модератора. Готовьте черновики вакансий — публикация, каталог и приглашения откроются сразу после проверки.")}
         </Alert>
       )}
       {company.status === "blocked" && (
-        <Alert>Компания заблокирована модератором: вакансии скрыты, каталог и офферы недоступны.</Alert>
+        <Alert>{t("Компания заблокирована модератором: вакансии скрыты, каталог и офферы недоступны.")}</Alert>
       )}
     </div>
   );
