@@ -13,6 +13,8 @@ import { InsightsPage } from "./insights/InsightsPage";
 import { InterviewsInbox } from "./interviews/InterviewsInbox";
 import { OffersInbox } from "./offers/OffersInbox";
 import { ProfilePage } from "./ProfilePage";
+import { CommercialPage } from "../commercial/CommercialPage";
+import { commercialCopy } from "../commercial/copy";
 
 /** Разделы с индикатором нового: где видны их события. */
 const NEWS_PATHS = {
@@ -51,13 +53,14 @@ function nav(news: Record<string, boolean>, copy: ReturnType<typeof useLocale>["
 }
 
 export default function CandidatePortal() {
-  const { messages } = useLocale();
+  const { messages, locale } = useLocale();
   const news = useNews("candidate", candidateApi.updates, candidateApi.markSeen, NEWS_PATHS);
   return (
-    <AppShell nav={nav(news, messages.nav)}>
+    <AppShell nav={[...nav(news, messages.nav), { to: "/app/plans", label: commercialCopy[locale].plans }]}>
       <Routes>
         <Route index element={<ProfilePage />} />
         <Route path="settings" element={<SettingsPage />} />
+        <Route path="plans" element={<CommercialPage locale={locale} />} />
         <Route path="assessment" element={<AssessmentPage />} />
         <Route path="applications" element={<ApplicationsInbox direction="invitation" />} />
         <Route path="responses" element={<ApplicationsInbox direction="response" />} />

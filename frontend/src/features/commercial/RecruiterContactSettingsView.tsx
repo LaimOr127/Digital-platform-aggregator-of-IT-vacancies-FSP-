@@ -31,7 +31,7 @@ export function RecruiterContactSettingsView({ locale = "ru", kind, access, edit
   return <Card className="min-w-0 space-y-5">
     <CardTitle>{t[kind]}</CardTitle>
     {onRefresh && <Button variant="secondary" onClick={onRefresh} disabled={pending || access === "loading"}>{t.retry}</Button>}
-    {error && <Alert>{error}</Alert>}
+    {error && access !== "forbidden" && <Alert>{error}</Alert>}
     {access === "loading" ? <p role="status">{t.loading}</p> : access === "forbidden" ? <Alert>{kind === "company_inbox" ? t.ownerOnly : t.unavailable}</Alert> : access === "error" ? null : <>
       {!editable && <Alert tone="info">{kind === "company_inbox" ? t.ownerOnly : t.unavailable}</Alert>}
       {access === "unconfigured" && <p className="text-sm text-muted">{t.unconfigured}</p>}

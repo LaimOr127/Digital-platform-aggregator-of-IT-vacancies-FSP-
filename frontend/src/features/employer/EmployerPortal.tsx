@@ -20,6 +20,7 @@ import { TasksPage } from "./tasks/TasksPage";
 import { VacanciesPage } from "./VacanciesPage";
 import { RecruiterContactSettingsPage } from "../commercial/RecruiterContactSettingsPage";
 import { commercialCopy } from "../commercial/copy";
+import { CommercialPage } from "../commercial/CommercialPage";
 
 const navItems = (copy: ReturnType<typeof useLocale>["messages"]["nav"]): NavItem[] => [
   { to: "/company", label: copy.employerVacancies, end: true },
@@ -45,7 +46,7 @@ export default function EmployerPortal() {
   const news = useNews("employer", employerApi.updates, employerApi.markSeen, NEWS_PATHS);
   const renewDue = useRenewDue();
   // вакансии к продлению держат точку, пока их не продлят
-  const nav = [...navItems(messages.nav), { to: "/company/contacts", label: commercialCopy[locale].contactsNav }]
+  const nav = [...navItems(messages.nav), { to: "/company/contacts", label: commercialCopy[locale].contactsNav }, { to: "/company/plans", label: commercialCopy[locale].plans }]
     .map((item) => ({ ...item, dot: item.to === "/company" ? renewDue > 0 : news[item.to] }));
   return (
     <AppShell nav={nav}>
@@ -54,6 +55,7 @@ export default function EmployerPortal() {
         <Route index element={<VacanciesPage />} />
         <Route path="settings" element={<SettingsPage />} />
         <Route path="contacts" element={<RecruiterContactSettingsPage locale={locale} />} />
+        <Route path="plans" element={<CommercialPage locale={locale} />} />
         <Route path="catalog" element={<CatalogPage company={company.data} />} />
         <Route path="applications" element={<ApplicationsPage />} />
         <Route path="tasks" element={<TasksPage company={company.data} />} />

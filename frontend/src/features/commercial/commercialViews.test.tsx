@@ -20,7 +20,7 @@ const subscription: CommercialDisplay = {
   checkout: null, checkoutPriceLabel: null, prices: [{ id: "test-price", title: "Plus", priceLabel: "1,00 ₽" }],
 };
 const billingProps = (): ComponentProps<typeof CommercialView> => ({
-  state: subscription, testBilling: true, canManage: true, pending: false, canRetryCheckout: false,
+  state: subscription, testBilling: true, checkoutAllowed: true, cancelAllowed: false, pending: false, canRetryCheckout: false,
   onCheckout: vi.fn(), onRetryCheckout: vi.fn(), onCancelRenewal: vi.fn(), onRefresh: vi.fn(),
 });
 const settingsProps = (): ComponentProps<typeof RecruiterContactSettingsView> => ({
@@ -158,7 +158,7 @@ describe("commercial presentation", () => {
   it("requires two steps to cancel and retains effective access until the server changes it", async () => {
     const props = billingProps();
     const active = { ...subscription, subscription: "active" as const, plusEffective: true, periodEndLabel: "8 декабря 2026, 03:00 (Europe/Moscow)" };
-    const { rerender } = render(<CommercialView {...props} state={active} />);
+    const { rerender } = render(<CommercialView {...props} cancelAllowed state={active} />);
     await userEvent.click(screen.getByRole("button", { name: "Отключить продление" }));
     expect(props.onCancelRenewal).not.toHaveBeenCalled();
     await userEvent.click(within(screen.getByRole("group", { name: "Отключить продление" })).getByRole("button", { name: "Подтвердить отключение" }));
@@ -171,7 +171,7 @@ describe("commercial presentation", () => {
 
   it("does not cancel when the user chooses to keep renewal", async () => {
     const props = billingProps();
-    render(<CommercialView {...props} state={{ ...subscription, subscription: "active" }} />);
+    render(<CommercialView {...props} cancelAllowed state={{ ...subscription, subscription: "active" }} />);
     await userEvent.click(screen.getByRole("button", { name: "Отключить продление" }));
     await userEvent.click(screen.getByRole("button", { name: "Оставить продление" }));
     expect(props.onCancelRenewal).not.toHaveBeenCalled();
