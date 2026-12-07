@@ -120,6 +120,8 @@ async def _contact_runtime(session: AsyncSession, user_id: uuid.UUID | None) -> 
         raise
     else:
         await set_rls_context(session, *(previous or (None, "")))
+        if previous is None:
+            session.info.pop(RLS_KEY, None)
 
 
 async def _lock_candidate(session: AsyncSession, candidate_id: uuid.UUID) -> None:
@@ -617,7 +619,15 @@ class RecruiterContactsService:
             or DEFAULT_TIMEZONE
         )
 
-    async def _quota(self, window: ContactQuotaWindow) -> ContactQuota:
+    async def _contact_limit(self) -> int | None:
+        from app.services.commercial import UNLIMITED_RECRUITER_CONTACTS, CommercialService
+
+        subscription = await CommercialService(self.session, self.principal).get_subscription()
+        return None if UNLIMITED_RECRUITER_CONTACTS in subscription.rights else FREE_CONTACT_LIMIT
+
+    async def _quota(self, window: ContactQuotaWindow, limit: int | None) -> ContactQuota:
+        if limit is None:
+            return ContactQuota(None, None, _next_reset(window), window.timezone)
         openings = self._openings()
         spent = await self.session.scalar(
             select(func.count())
@@ -629,8 +639,8 @@ class RecruiterContactsService:
             )
         )
         return ContactQuota(
-            FREE_CONTACT_LIMIT,
-            max(0, FREE_CONTACT_LIMIT - spent),
+            limit,
+            max(0, limit - spent),
             _next_reset(window),
             window.timezone,
         )
@@ -640,8 +650,9 @@ class RecruiterContactsService:
         await _lock_candidate(self.session, self.principal.user_id)
         await _lock_registry(self.session)
         now, preferred = await self._now(), await self._preferred_timezone()
+        limit = await self._contact_limit()
         async with _contact_runtime(self.session, self.principal.user_id):
-            result = await self._quota(await self._window(now, preferred))
+            result = await self._quota(await self._window(now, preferred), limit)
         await self.session.commit()
         return result
 
@@ -659,6 +670,7 @@ class RecruiterContactsService:
         now, preferred = await self._now(), await self._preferred_timezone()
         context = await self._context(vacancy_id, now)
         related = await self._related(vacancy_id, context.company_id)
+        limit = await self._contact_limit()
         async with _contact_runtime(self.session, candidate_id):
             canonical_id = await self.session.scalar(
                 select(func.coalesce(ContactRecipient.canonical_id, ContactRecipient.id)).where(
@@ -688,7 +700,7 @@ class RecruiterContactsService:
                 .limit(1)
             )
             window = await self._window(now, preferred)
-            quota = await self._quota(window)
+            quota = await self._quota(window, limit)
         legacy = None
         if previous is None:
             legacy = await self._legacy_time(
@@ -712,7 +724,7 @@ class RecruiterContactsService:
                     )
                 )
                 await self.session.flush()
-                quota = await self._quota(window)
+                quota = await self._quota(window, limit)
         await self.session.commit()
         return OpenContactResult(recipient.id, channel, address, quota, first)
 

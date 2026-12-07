@@ -8,6 +8,15 @@ from app.models.audit import AuditLog
 from app.models.base import Base
 from app.models.candidate import CandidateProfile, Skill, profile_skills
 from app.models.category import Category, candidate_categories
+from app.models.commercial import (
+    CommercialCheckout,
+    CommercialDelivery,
+    CommercialPlanVersion,
+    CommercialPrice,
+    CommercialSubject,
+    CommercialSubscription,
+    CommercialTransition,
+)
 from app.models.company import CompanyMember, EmployerCompany
 from app.models.fsp import FspAchievement, FspLink, FspVerification
 from app.models.interview import Interview
@@ -35,6 +44,13 @@ __all__ = [
     "Base",
     "CandidateProfile",
     "Category",
+    "CommercialCheckout",
+    "CommercialDelivery",
+    "CommercialPlanVersion",
+    "CommercialPrice",
+    "CommercialSubject",
+    "CommercialSubscription",
+    "CommercialTransition",
     "CompanyMember",
     "ContactQuotaWindow",
     "ContactRecipient",
