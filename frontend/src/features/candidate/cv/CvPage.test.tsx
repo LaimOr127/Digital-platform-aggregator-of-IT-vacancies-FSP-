@@ -63,7 +63,7 @@ describe("standardized profile", () => {
     // подтверждённые тестом навыки выделены, заявленные — обычным текстом
     expect([...document.querySelectorAll("strong")].map((el) => el.textContent)).toEqual(["Python"]);
     expect(screen.getByText(/, Go/)).toBeInTheDocument();
-    expect(screen.getByText(/Нет данных ФСП/)).toBeInTheDocument();
+    expect(screen.getByText("Достижения пока не добавлены.")).toBeInTheDocument();
     expect(await screen.findByText("Роли: Наставничество")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Сохранить PDF" })).toBeEnabled();
   });

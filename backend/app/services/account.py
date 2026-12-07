@@ -42,13 +42,13 @@ class AccountService:
 
     # --- регистрация ---------------------------------------------------------------------
     async def register_candidate(self, data: CandidateRegisterIn) -> None:
-        user = await self._register(data.email, data.password, UserRole.CANDIDATE)
+        user = await self._register(data.email, data.password, UserRole.CANDIDATE, data.vacancy_id)
         if user is not None:
             name_enc = self.cipher.encrypt(
                 data.full_name, profile_field_context("full_name", user.id)
             )
             self.session.add(CandidateProfile(user_id=user.id, full_name_enc=name_enc))
-        await self._commit_registration(user)
+        await self._commit_registration(user, data.vacancy_id)
 
     async def register_employer(self, data: EmployerRegisterIn) -> None:
         user = await self._register(data.email, data.password, UserRole.EMPLOYER)
@@ -67,12 +67,14 @@ class AccountService:
             )
         await self._commit_registration(user)
 
-    async def _register(self, email: str, password: str, role: UserRole) -> User | None:
+    async def _register(
+        self, email: str, password: str, role: UserRole, vacancy_id: uuid.UUID | None = None
+    ) -> User | None:
         """Новый пользователь или None, если адрес занят (владельцу уйдёт письмо)."""
         password_hash = await hash_password_async(password)  # и для занятого: одинаковое время
         existing = await self.users.by_email(email)
         if existing is not None:
-            await self._notify_existing(existing)
+            await self._notify_existing(existing, vacancy_id)
             return None
         user = User(
             email=email.lower(),
@@ -88,26 +90,32 @@ class AccountService:
         await set_rls_context(self.session, user.id, user.role)
         return user
 
-    async def _commit_registration(self, user: User | None) -> None:
+    async def _commit_registration(
+        self, user: User | None, vacancy_id: uuid.UUID | None = None
+    ) -> None:
         if user is not None:
-            await self._send_link(user.id, EmailTokenPurpose.VERIFY)
+            await self._send_verification(user, vacancy_id)
             await self.audit.record("auth.register", user.id, "user", user.id, {"role": user.role})
         await self.session.commit()
 
-    async def _notify_existing(self, user: User) -> None:
+    async def _notify_existing(self, user: User, vacancy_id: uuid.UUID | None) -> None:
         if not user.is_active:
             return
         if user.email_verified:
             self.outbox.enqueue("account_exists", RecipientType.USER, user.id)
         else:
-            await self._send_link(user.id, EmailTokenPurpose.VERIFY)
+            await self._send_verification(user, vacancy_id)
 
     # --- подтверждение почты ---------------------------------------------------------------
-    async def resend_verification(self, email: str) -> None:
+    async def resend_verification(self, email: str, vacancy_id: uuid.UUID | None = None) -> None:
         user = await self.users.by_email(email)
         if user is not None and user.is_active and not user.email_verified:
-            await self._send_link(user.id, EmailTokenPurpose.VERIFY)
+            await self._send_verification(user, vacancy_id)
             await self.session.commit()
+
+    async def _send_verification(self, user: User, vacancy_id: uuid.UUID | None) -> None:
+        vacancy = vacancy_id if user.role == UserRole.CANDIDATE else None
+        await self._send_link(user.id, EmailTokenPurpose.VERIFY, vacancy)
 
     async def verify_email(self, token: str) -> None:
         user = await self._consume(token, EmailTokenPurpose.VERIFY)
@@ -155,10 +163,15 @@ class AccountService:
         await self.session.commit()
 
     # --- общее ---------------------------------------------------------------------------------
-    async def _send_link(self, user_id: uuid.UUID, purpose: EmailTokenPurpose) -> None:
+    async def _send_link(
+        self, user_id: uuid.UUID, purpose: EmailTokenPurpose, vacancy_id: uuid.UUID | None = None
+    ) -> None:
         token = await email_tokens.issue(self.session, user_id, purpose)
         kind = "verify_email" if purpose == EmailTokenPurpose.VERIFY else "password_reset"
-        self.outbox.enqueue(kind, RecipientType.USER, user_id, {"token": token})
+        payload = {"token": token}
+        if vacancy_id is not None:
+            payload["vacancy_id"] = str(vacancy_id)
+        self.outbox.enqueue(kind, RecipientType.USER, user_id, payload)
 
     async def _consume(self, token: str, purpose: EmailTokenPurpose) -> User:
         user_id = await email_tokens.consume(self.session, token, purpose)

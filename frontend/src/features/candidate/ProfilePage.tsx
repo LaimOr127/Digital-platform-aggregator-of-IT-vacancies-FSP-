@@ -5,8 +5,10 @@ import { Link, useSearchParams } from "react-router";
 import { useSkills } from "../../api/queries";
 import type { Profile } from "../../api/types";
 import { errorMessage } from "../../api/errors";
+import { fspEnabled } from "../../lib/deployment";
 import { labels } from "../../lib/format";
 import { searchTone } from "../../lib/tones";
+import { requestedVacancy } from "../../lib/vacancyLink";
 import { Alert } from "../../ui/Alert";
 import { PageHeader } from "../../ui/AppShell";
 import { Badge } from "../../ui/Badge";
@@ -26,9 +28,14 @@ export function ProfilePage() {
   // переход со страницы ФСП «заполнить профиль из анкеты»: флаг читается один раз и убирается
   // из адреса, чтобы обновление страницы не открывало импорт снова
   const [params, setParams] = useSearchParams();
+  const vacancy = requestedVacancy(params.get("next"));
   const [autoFsp] = useState(() => params.get("import") === "fsp");
   useEffect(() => {
-    if (params.has("import")) setParams({}, { replace: true });
+    if (params.has("import")) {
+      const rest = new URLSearchParams(params);
+      rest.delete("import");
+      setParams(rest, { replace: true });
+    }
   }, [params, setParams]);
 
   return (
@@ -42,6 +49,12 @@ export function ProfilePage() {
           PDF-профиль
         </Link>
       </PageHeader>
+      {vacancy && (
+        <div className="mb-6 flex flex-wrap items-center gap-3">
+          <p className="text-sm text-muted">Добавьте контакт и сохраните профиль, затем вернитесь к отклику.</p>
+          <Link to={vacancy} className={buttonClasses("secondary", "sm")}>Вернуться к вакансии</Link>
+        </div>
+      )}
       {error && <Alert>{errorMessage(error)}</Alert>}
       {!error && (!profile.data || !skills.data) && <LoadingBlock />}
       {profile.data && !profile.data.confirmed_grade && <OnboardingCard surveyed={Boolean(profile.data.specialization)} />}
@@ -56,7 +69,7 @@ export function ProfilePage() {
           <aside className="flex flex-col gap-6 lg:sticky lg:top-24">
             <GradeCard profile={profile.data} />
             <StatusCard profile={profile.data} />
-            <FspPromoCard verified={profile.data.verification_tier === "verified_fsp"} />
+            {fspEnabled && <FspPromoCard verified={profile.data.verification_tier === "verified_fsp"} />}
             <PrivacyCard profile={profile.data} />
             <DeleteAccountCard />
           </aside>
@@ -158,7 +171,7 @@ function StatusCard({ profile }: { profile: Profile }) {
       </ul>
       <div className="mt-5 border-t border-line pt-4 text-sm">
         <span className="text-muted">Уровень подтверждения: </span>
-        <span className={verified ? "text-accent" : undefined}>{labels.tier[profile.verification_tier]}</span>
+        {fspEnabled && <span className={verified ? "text-accent" : undefined}>{labels.tier[profile.verification_tier]}</span>}
       </div>
     </Card>
   );

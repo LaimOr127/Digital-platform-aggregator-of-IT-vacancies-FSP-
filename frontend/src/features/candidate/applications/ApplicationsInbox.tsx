@@ -1,12 +1,13 @@
 // Приглашения от компаний и мои отклики: условия, компания, способ связи, статусы.
 import { Building2, Check, Inbox, Undo2, X } from "lucide-react";
 import { useState } from "react";
+import { Link } from "react-router";
 import type { Application, ApplicationDirection } from "../../../api/types";
 import { daysLeft, formatDate, labels } from "../../../lib/format";
 import { applicationTone } from "../../../lib/tones";
 import { PageHeader } from "../../../ui/AppShell";
 import { Badge } from "../../../ui/Badge";
-import { Button } from "../../../ui/Button";
+import { Button, buttonClasses } from "../../../ui/Button";
 import { ConfirmDialog } from "../../../ui/ConfirmDialog";
 import { CursorListView } from "../../../ui/CursorListView";
 import { useAction } from "../../../ui/useAction";
@@ -36,7 +37,9 @@ export function ApplicationsInbox({ direction: tab }: { direction: ApplicationDi
 
   return (
     <>
-      <PageHeader {...HEADERS[tab]} />
+      <PageHeader {...HEADERS[tab]}>
+        {tab === "response" && <Link to="/app/assessment" className={buttonClasses("secondary")}>Пройти тест</Link>}
+      </PageHeader>
       <CursorListView
         query={list}
         empty={{

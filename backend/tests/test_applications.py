@@ -5,6 +5,7 @@ from httpx import AsyncClient
 from sqlalchemy import select
 
 from app.models import AuditLog, OutboxMessage
+from tests.assessment_flow import confirm
 from tests.flows import (
     APPLICATIONS,
     MY_APPLICATIONS,
@@ -142,6 +143,55 @@ async def test_candidate_responds_to_vacancy(client: AsyncClient, db, app):
     assert answered["contact_method"] == "hr@naim.example"
     after = (await client.get(BOARD, headers=bearer(candidate["token"]))).json()["items"]
     assert after[0]["application_status"] == "accepted"
+
+
+async def test_vacancy_filter_scopes_responses_and_respects_candidate_privacy(client, db, app):
+    employer = await approved_employer(client, db, app)
+    rival = await approved_employer(client, db, app, name="ООО Конкурент")
+    vacancy = employer["vacancy"]["id"]
+    rival_vacancy = rival["vacancy"]["id"]
+    other = await create_vacancy(client, employer["token"], title="Другая вакансия")
+    published = await client.post(
+        f"/api/v1/employer/vacancies/{other['id']}/publish", headers=bearer(employer["token"])
+    )
+    assert published.status_code == 200, published.text
+
+    candidate, another = await register_candidate(client), await register_candidate(client)
+    for token in (candidate, another):
+        profile = await client.patch(
+            "/api/v1/candidate/profile",
+            json={"contacts": {"telegram": "@candidate"}},
+            headers=bearer(token),
+        )
+        assert profile.status_code == 200, profile.text
+    result = await confirm(client, db, candidate, specialization="backend", grade="junior")
+    for token, vacancy_id in (
+        (candidate, vacancy),
+        (another, other["id"]),
+        (candidate, rival_vacancy),
+    ):
+        response = await client.post(
+            f"{BOARD}/{vacancy_id}/respond", json={}, headers=bearer(token)
+        )
+        assert response.status_code == 201, response.text
+
+    (item,) = await theirs(client, employer["token"], direction="response", vacancy_id=vacancy)
+    assert item["vacancy_id"] == vacancy and item["status"] == "viewed"
+    assert item["candidate"]["specialization"] == "backend"
+    assert item["candidate"]["confirmed_grade"] == "junior"
+    assert item["candidate"]["assessment_score"] == result["score"]
+    (untouched,) = await mine(client, another, direction="response")
+    assert untouched["status"] == "sent"
+    assert await theirs(client, rival["token"], direction="response", vacancy_id=vacancy) == []
+    foreign = await theirs(client, employer["token"], vacancy_id=rival_vacancy)
+    assert not foreign
+
+    hidden = await client.patch(
+        "/api/v1/candidate/profile", json={"is_hidden": True}, headers=bearer(candidate)
+    )
+    assert hidden.status_code == 200, hidden.text
+    (item,) = await theirs(client, employer["token"], direction="response", vacancy_id=vacancy)
+    assert item["candidate"] is None
 
 
 async def test_response_rules(client: AsyncClient, db, app):

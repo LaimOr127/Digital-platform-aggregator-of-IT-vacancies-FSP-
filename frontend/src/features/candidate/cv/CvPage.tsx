@@ -7,6 +7,7 @@ import { Link } from "react-router";
 import { useDictionaries } from "../../../api/queries";
 import { errorMessage } from "../../../api/errors";
 import type { AssessmentState, FspStatus, Profile } from "../../../api/types";
+import { fspEnabled } from "../../../lib/deployment";
 import { SALARY_NOTE, formatDate, formatSalaryRange, formatYears, labels, outcomeLabel } from "../../../lib/format";
 import { Alert } from "../../../ui/Alert";
 import { Button } from "../../../ui/Button";
@@ -21,7 +22,7 @@ export default function CvPage() {
   const assessment = useAssessment();
   const fsp = useFspStatus();
   const error = profile.error ?? assessment.error ?? fsp.error;
-  const ready = profile.data && assessment.data && fsp.data;
+  const ready = profile.data && assessment.data && (!fspEnabled || fsp.data);
   return (
     <div className="min-h-dvh">
       <header className="no-print border-b border-line">
@@ -44,7 +45,7 @@ export default function CvPage() {
   );
 }
 
-type CvProps = { profile: Profile; assessment: AssessmentState; fsp: FspStatus };
+type CvProps = { profile: Profile; assessment: AssessmentState; fsp?: FspStatus };
 
 function Cv({ profile: p, assessment, fsp }: CvProps) {
   const dictionaries = useDictionaries().data;
@@ -88,9 +89,9 @@ function Cv({ profile: p, assessment, fsp }: CvProps) {
         )}
       </Block>
 
-      <Block title="Достижения ФСП">
+      {fsp && <Block title="Достижения ФСП">
         {fsp.achievements.length === 0 ? (
-          <p className="text-muted">Нет данных ФСП — навыки подтверждены тестом платформы</p>
+          <p className="text-muted">Достижения пока не добавлены.</p>
         ) : (
           <ul className="flex flex-col gap-1">
             {fsp.achievements.slice(0, 6).map((a) => (
@@ -103,7 +104,7 @@ function Cv({ profile: p, assessment, fsp }: CvProps) {
             ))}
           </ul>
         )}
-      </Block>
+      </Block>}
 
       <Block title="Навыки">
         <p>

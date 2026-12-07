@@ -111,11 +111,15 @@ class EmployerApplicationService:
         status: ApplicationStatus | None,
         cursor: str | None,
         limit: int,
+        *,
+        vacancy_id: uuid.UUID | None = None,
     ) -> tuple[list[EmployerApplicationOut], str | None]:
         now = datetime.now(UTC)
         conditions = [status_condition(status, now)] if status else []
         if direction:
             conditions.append(Application.direction == direction)
+        if vacancy_id is not None:
+            conditions.append(Application.vacancy_id == vacancy_id)
         page = await self.applications.list_page(*conditions, cursor=cursor, limit=limit)
         # компания открыла список — новые отклики в нём становятся «просмотрено»
         await self.applications.mark_viewed(ApplicationDirection.RESPONSE, page.items, now)

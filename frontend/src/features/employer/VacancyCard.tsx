@@ -1,10 +1,14 @@
-import { CalendarClock, ClipboardList, MapPin, Pencil, Send, Trash2, XCircle } from "lucide-react";
+import { CalendarClock, ClipboardList, Link2, MapPin, Pencil, Send, Trash2, XCircle } from "lucide-react";
 import { motion } from "motion/react";
+import { useState } from "react";
 import type { Vacancy } from "../../api/types";
 import { daysLeft, labels } from "../../lib/format";
 import { vacancyTone } from "../../lib/tones";
+import { vacancyPath } from "../../lib/vacancyLink";
 import { Badge } from "../../ui/Badge";
 import { Button } from "../../ui/Button";
+import { Field, Input } from "../../ui/form";
+import { useToast } from "../../ui/Toast";
 import { useAction } from "../../ui/useAction";
 import { RENEW_SOON_DAYS, useCloseVacancy, usePublishVacancy } from "./hooks";
 import { Salary } from "../../ui/Salary";
@@ -34,6 +38,20 @@ export function VacancyCard({ vacancy: v, canPublish, onEdit, onDelete, onPrevie
   const editable = v.status !== "blocked";
   const left = v.status === "active" ? daysLeft(v.expires_at) : null;
   const renew = needsRenewal(v);
+  const shareable = canPublish && v.status === "active" && left !== 0;
+  const [manualShare, setManualShare] = useState(false);
+  const notify = useToast();
+  const shareUrl = shareable ? new URL(vacancyPath(v.id), window.location.origin).href : "";
+
+  async function copyVacancyLink() {
+    try {
+      await navigator.clipboard.writeText(shareUrl);
+      setManualShare(false);
+      notify("Ссылка на вакансию скопирована");
+    } catch {
+      setManualShare(true);
+    }
+  }
 
   return (
     <motion.article
@@ -95,6 +113,12 @@ export function VacancyCard({ vacancy: v, canPublish, onEdit, onDelete, onPrevie
         )}
         {v.status === "blocked" && <span className="mr-auto text-sm text-danger">Заблокирована модератором</span>}
         <div className="ml-auto flex flex-wrap gap-2">
+          {shareable && (
+            <Button variant="secondary" size="sm" onClick={copyVacancyLink}>
+              <Link2 className="size-3.5" aria-hidden />
+              Скопировать ссылку
+            </Button>
+          )}
           {v.specialization && (
             <Button variant="ghost" size="sm" onClick={() => onPreview(v)}>
               <ClipboardList className="size-3.5" aria-hidden />
@@ -132,6 +156,11 @@ export function VacancyCard({ vacancy: v, canPublish, onEdit, onDelete, onPrevie
           )}
         </div>
       </div>
+      {shareable && manualShare && (
+        <Field label="Ссылка на вакансию" hint="Скопируйте ссылку вручную" className="mt-4">
+          <Input readOnly autoFocus value={shareUrl} onFocus={(event) => event.currentTarget.select()} />
+        </Field>
+      )}
     </motion.article>
   );
 }

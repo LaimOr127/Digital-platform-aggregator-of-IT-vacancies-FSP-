@@ -8,7 +8,7 @@ import { Button } from "../../ui/Button";
 const COOLDOWN_SECONDS = 60;
 
 /** Повтор письма подтверждения с паузой: не даёт засыпать ящик письмами. */
-function useResendVerification(email: string) {
+function useResendVerification(email: string, vacancyId?: string) {
   const [left, setLeft] = useState(0);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -22,7 +22,7 @@ function useResendVerification(email: string) {
   const resend = async () => {
     setPending(true);
     try {
-      await authApi.resendVerification(email);
+      await authApi.resendVerification(email, vacancyId);
       // успех виден по кнопке (отсчёт до следующей отправки) — отдельная плашка не нужна
       setError(null);
       setLeft(COOLDOWN_SECONDS);
@@ -35,8 +35,10 @@ function useResendVerification(email: string) {
   return { resend, pending, error, left };
 }
 
-export function ResendButton({ email }: { email: string }) {
-  const { resend, pending, error, left } = useResendVerification(email);
+type VerificationProps = { email: string; vacancyId?: string };
+
+export function ResendButton({ email, vacancyId }: VerificationProps) {
+  const { resend, pending, error, left } = useResendVerification(email, vacancyId);
   return (
     <div className="flex flex-col gap-3">
       {error && <Alert tone="danger">{error}</Alert>}
@@ -48,7 +50,7 @@ export function ResendButton({ email }: { email: string }) {
 }
 
 /** Экран после регистрации: вход откроется, когда адрес будет подтверждён. */
-export function CheckEmail({ email }: { email: string }) {
+export function CheckEmail({ email, vacancyId }: VerificationProps) {
   return (
     <div className="flex flex-col gap-5">
       <div className="flex items-start gap-3 rounded-xl border border-accent/30 bg-accent/5 p-4 text-sm">
@@ -62,7 +64,7 @@ export function CheckEmail({ email }: { email: string }) {
         </div>
       </div>
       <p className="text-xs text-muted">Письма нет? Проверьте папку «Спам» или отправьте его ещё раз.</p>
-      <ResendButton email={email} />
+      <ResendButton email={email} vacancyId={vacancyId} />
     </div>
   );
 }

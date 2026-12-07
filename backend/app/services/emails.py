@@ -12,7 +12,7 @@ from zoneinfo import ZoneInfo
 Payload = dict[str, Any]
 Renderer = Callable[[Payload, str], tuple[str, str]]
 
-_SIGNATURE = "\n\n— IT Match, агрегатор ИТ-вакансий с данными ФСП"
+_SIGNATURE = "\n\n— IT Match"
 _MSK = ZoneInfo("Europe/Moscow")
 
 
@@ -25,9 +25,10 @@ def _salary(payload: Payload) -> str:
 
 
 def _verify_email(payload: Payload, url: str) -> tuple[str, str]:
+    vacancy = f"&vacancy={payload['vacancy_id']}" if payload.get("vacancy_id") else ""
     return "Подтвердите почту", (
         "Здравствуйте!\n\nЧтобы завершить регистрацию, откройте ссылку (действует 24 часа):\n"
-        f"{url}/verify-email#token={payload['token']}\n\n"
+        f"{url}/verify-email#token={payload['token']}{vacancy}\n\n"
         "Если вы не регистрировались, просто проигнорируйте письмо."
     )
 

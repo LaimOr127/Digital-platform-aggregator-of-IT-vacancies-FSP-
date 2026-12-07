@@ -26,6 +26,7 @@ function Cabinet() {
   const profile = useQuery({ queryKey: ["profile"], queryFn: async () => `профиль ${auth.user?.email}`, staleTime: Infinity });
   return (
     <div>
+      <Where />
       <p data-testid="profile">{profile.data}</p>
       <button type="button" onClick={() => auth.signOut().catch(() => undefined)}>
         {auth.status}
@@ -91,13 +92,18 @@ describe("RequireRole + AuthProvider", () => {
     expect(screen.queryByText("company")).not.toBeInTheDocument();
   });
 
-  it("logs in on /login and returns to the page from ?next=", async () => {
+  it("logs in and opens the shared vacancy from the original URL", async () => {
+    const vacancy = "/app/vacancies/c6d84952-4025-4829-bb4c-b1a390aab23d";
     fetchMock.mockResolvedValueOnce(tokens("t")).mockResolvedValueOnce(json(anna));
-    renderAt("/login?next=%2Fapp%2Fpassport");
+    renderAt(vacancy);
+    expect(await screen.findByRole("link", { name: "Зарегистрироваться" })).toHaveAttribute(
+      "href", `/register?next=${encodeURIComponent(vacancy)}`,
+    );
     await userEvent.type(await screen.findByLabelText("Email"), "anna@example.org");
     await userEvent.type(screen.getByLabelText("Пароль"), "Str0ng-pass-42");
     await userEvent.click(screen.getByRole("button", { name: "Войти" }));
     expect(await screen.findByRole("button", { name: "authenticated" })).toBeInTheDocument();
+    expect(screen.getByTestId("where")).toHaveTextContent(vacancy);
   });
 
   it("drops cached data of the previous user when another user signs in", async () => {

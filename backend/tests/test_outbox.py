@@ -171,7 +171,7 @@ def test_every_template_renders_with_signature():
     assert set(payloads) == set(TEMPLATES)
     for kind, payload in payloads.items():
         subject, body = render(kind, payload, PUBLIC_URL + "/")
-        assert subject and "\n" not in subject and body.endswith("данными ФСП")
+        assert subject and "\n" not in subject and body.endswith("— IT Match")
         assert "//" not in body.replace("https://", "")  # без двойного слеша в ссылках
     assert "100 000 – 200 000 ₽" in render("offer_received", payloads["offer_received"], "u")[1]
     # время — по Москве

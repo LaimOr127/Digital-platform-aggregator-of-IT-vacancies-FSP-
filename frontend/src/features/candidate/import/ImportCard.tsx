@@ -4,6 +4,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import { importApi } from "../../../api/endpoints";
 import { errorMessage } from "../../../api/errors";
 import type { ProfileDraft } from "../../../api/types";
+import { fspEnabled } from "../../../lib/deployment";
 import { Alert } from "../../../ui/Alert";
 import { Button } from "../../../ui/Button";
 import { Card, CardTitle } from "../../../ui/Card";
@@ -31,7 +32,7 @@ export function ImportCard({ fspLinked, autoFsp = false, onDraft }: Props) {
 
   const started = useRef(false);
   useEffect(() => {
-    if (autoFsp && fspLinked && !started.current) {
+    if (fspEnabled && autoFsp && fspLinked && !started.current) {
       started.current = true;
       fsp.mutate();
     }
@@ -52,7 +53,9 @@ export function ImportCard({ fspLinked, autoFsp = false, onDraft }: Props) {
         <CardTitle>Заполнить автоматически</CardTitle>
       </div>
       <p className="mt-1 text-sm text-muted">
-        Подставим данные из анкеты ФСП или из вашего резюме — вы проверите их перед сохранением.
+        {fspEnabled
+          ? "Подставим данные из анкеты ФСП или из вашего резюме. Вы проверите их перед сохранением."
+          : "Заполним профиль из резюме. Вы проверите данные перед сохранением."}
       </p>
       {error && (
         <div className="mt-4">
@@ -60,7 +63,7 @@ export function ImportCard({ fspLinked, autoFsp = false, onDraft }: Props) {
         </div>
       )}
       <div className="mt-4 flex flex-wrap gap-3">
-        <Button
+        {fspEnabled && <Button
           variant="secondary"
           onClick={() => {
             setError(null);
@@ -71,7 +74,7 @@ export function ImportCard({ fspLinked, autoFsp = false, onDraft }: Props) {
         >
           <Link2 className="size-4" aria-hidden />
           Из анкеты ФСП
-        </Button>
+        </Button>}
         <Button variant="secondary" onClick={() => input.current?.click()} loading={resume.isPending}>
           <FileText className="size-4" aria-hidden />
           Из резюме (PDF, DOCX)
@@ -86,7 +89,7 @@ export function ImportCard({ fspLinked, autoFsp = false, onDraft }: Props) {
           onChange={(e) => pickFile(e.target.files?.[0])}
         />
       </div>
-      {!fspLinked && <p className="mt-3 text-xs text-muted">Анкета ФСП доступна после привязки аккаунта.</p>}
+      {fspEnabled && !fspLinked && <p className="mt-3 text-xs text-muted">Анкета ФСП доступна после привязки аккаунта.</p>}
       {capabilities.data?.ai_available && (
         <label className="mt-4 flex items-start gap-2 text-sm">
           <input type="checkbox" className="mt-0.5 accent-accent" checked={useAi} onChange={(e) => setUseAi(e.target.checked)} />

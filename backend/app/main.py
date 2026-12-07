@@ -26,7 +26,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         yield
-        await app.state.fsp_client.aclose()
+        if app.state.fsp_client is not None:
+            await app.state.fsp_client.aclose()
         await get_database().dispose()
 
     app = FastAPI(
@@ -51,7 +52,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.tokens = TokenService(settings)
     app.state.cipher = FieldCipher(settings.secret("field_encryption_key"))
     app.state.signer = PassportSigner(settings.secret("passport_signing_key"))
-    app.state.fsp_client = HttpFspClient(settings)
+    app.state.fsp_client = HttpFspClient(settings) if settings.fsp_enabled else None
     app.state.ai_transport = None  # тесты подменяют сеть к языковым моделям
     app.state.rate_limiter = (
         PostgresRateLimiter(get_database().engine)

@@ -25,14 +25,15 @@ async def _loop(job: Job) -> None:
 async def main() -> None:
     settings = get_settings()
     setup_logging(settings.log_level)
-    client = HttpFspClient(settings)
+    client = HttpFspClient(settings) if settings.fsp_enabled else None
     cipher = FieldCipher(settings.secret("field_encryption_key"))
     jobs = build_jobs(settings, get_database(), client, cipher, SmtpNotifier(settings))
     log.info("starting %d job(s)", len(jobs))
     try:
         await asyncio.gather(*(_loop(j) for j in jobs))
     finally:
-        await client.aclose()
+        if client is not None:
+            await client.aclose()
 
 
 if __name__ == "__main__":

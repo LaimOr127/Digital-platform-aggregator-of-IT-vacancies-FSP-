@@ -29,21 +29,59 @@ function serve(routes: Record<string, () => Response>) {
   vi.stubGlobal("fetch", fetchMock);
 }
 
-function renderAt(element: ReactElement, hash = "") {
+function renderAt(element: ReactElement, hash = "", entry = "/") {
   window.history.replaceState(null, "", `/page${hash}`);
-  render(
+  return render(
     <QueryClientProvider client={new QueryClient()}>
       <AuthProvider>
-        <MemoryRouter>{element}</MemoryRouter>
+        <MemoryRouter initialEntries={[entry]}>{element}</MemoryRouter>
       </AuthProvider>
     </QueryClientProvider>,
   );
 }
 
-beforeEach(() => session.clear());
+beforeEach(() => {
+  session.clear();
+  localStorage.clear();
+});
 afterEach(() => vi.unstubAllGlobals());
 
 describe("registration", () => {
+  it("recovers the shared vacancy from the email in a new browser", async () => {
+    const vacancy = "c6d84952-4025-4829-bb4c-b1a390aab23d";
+    const path = `/app/vacancies/${vacancy}`;
+    const next = `?next=${encodeURIComponent(path)}`;
+    serve({
+      "/auth/register/candidate": accepted,
+      "/auth/verify-email/resend": accepted,
+      "/auth/verify-email": () => json(null, 204),
+    });
+    const registration = renderAt(<AuthPage mode="register" />, "", `/register${next}`);
+    expect(await screen.findByRole("link", { name: "Войти" })).toHaveAttribute("href", `/login${next}`);
+    await userEvent.type(screen.getByLabelText("Имя и фамилия"), "Анна Смирнова");
+    await userEvent.type(screen.getByLabelText("Email"), "anna@example.org");
+    await userEvent.type(screen.getByLabelText("Пароль"), "Str0ng-pass-42");
+    await userEvent.click(screen.getByRole("checkbox", { name: /Согласен на обработку/ }));
+    await userEvent.click(screen.getByRole("button", { name: "Создать аккаунт" }));
+    expect(await screen.findByText("Проверьте почту")).toBeInTheDocument();
+    expect(bodyOf("/auth/register/candidate").vacancy_id).toBe(vacancy);
+    await userEvent.click(screen.getByRole("button", { name: "Отправить письмо ещё раз" }));
+    expect(bodyOf("/auth/verify-email/resend").vacancy_id).toBe(vacancy);
+    registration.unmount();
+
+    localStorage.clear();
+    renderAt(<VerifyEmailPage />, `#token=${TOKEN}&vacancy=${vacancy}`);
+    await userEvent.click(await screen.findByRole("button", { name: "Подтвердить почту" }));
+    expect(await screen.findByRole("link", { name: "Войти" })).toHaveAttribute("href", `/login${next}`);
+  });
+
+  it("ignores an external destination supplied in the email fragment", async () => {
+    serve({ "/auth/verify-email": () => json(null, 204) });
+    renderAt(<VerifyEmailPage />, `#token=${TOKEN}&vacancy=https%3A%2F%2Fexample.org`);
+    await userEvent.click(await screen.findByRole("button", { name: "Подтвердить почту" }));
+    expect(await screen.findByRole("link", { name: "Войти" })).toHaveAttribute("href", "/login");
+  });
+
   it("shows the check-email screen and limits resending", async () => {
     serve({ "/auth/register/candidate": accepted, "/auth/verify-email/resend": accepted });
     renderAt(<AuthPage mode="register" />);
@@ -73,7 +111,7 @@ describe("pitch next to the form", () => {
     renderAt(<AuthPage mode="register" />);
     expect(await screen.findByText("Каждое предложение — с зарплатной вилкой")).toBeInTheDocument();
     await userEvent.click(screen.getByRole("radio", { name: "Я нанимаю" }));
-    expect(screen.getByText("Только подтверждённые профили, без накрутки")).toBeInTheDocument();
+    expect(screen.getByText("Подтверждённый тестом грейд в откликах")).toBeInTheDocument();
     expect(screen.queryByText("Каждое предложение — с зарплатной вилкой")).not.toBeInTheDocument();
   });
 });

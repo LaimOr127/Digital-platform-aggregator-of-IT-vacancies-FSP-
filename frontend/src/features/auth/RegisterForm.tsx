@@ -41,9 +41,13 @@ function useRegister<T extends FieldValues & { email: string }>(
 }
 
 /** Тип аккаунта хранит страница: от него зависит и текст рядом с формой. */
-export function RegisterForm({ role, onRoleChange }: { role: Role; onRoleChange: (role: Role) => void }) {
+export function RegisterForm({ role, onRoleChange, vacancyId }: {
+  role: Role;
+  onRoleChange: (role: Role) => void;
+  vacancyId?: string;
+}) {
   const [sentTo, setSentTo] = useState<string | null>(null);
-  if (sentTo) return <CheckEmail email={sentTo} />;
+  if (sentTo) return <CheckEmail email={sentTo} vacancyId={vacancyId} />;
   return (
     <div className="flex flex-col gap-6">
       <Segmented<Role>
@@ -55,16 +59,16 @@ export function RegisterForm({ role, onRoleChange }: { role: Role; onRoleChange:
           { value: "employer", label: "Я нанимаю" },
         ]}
       />
-      {role === "candidate" ? <CandidateForm onDone={setSentTo} /> : <EmployerForm onDone={setSentTo} />}
+      {role === "candidate" ? <CandidateForm onDone={setSentTo} vacancyId={vacancyId} /> : <EmployerForm onDone={setSentTo} />}
     </div>
   );
 }
 
-function CandidateForm({ onDone }: { onDone: Registered }) {
+function CandidateForm({ onDone, vacancyId }: { onDone: Registered; vacancyId?: string }) {
   const form = useForm<CandidateRegisterForm>({ resolver: zodResolver(candidateRegisterSchema) });
   const { formError, submit } = useRegister<CandidateRegisterForm>(
     ["email", "password", "full_name", "consent"],
-    authApi.registerCandidate,
+    (values) => authApi.registerCandidate({ ...values, vacancy_id: vacancyId }),
     onDone,
   );
   const { errors, isSubmitting } = form.formState;

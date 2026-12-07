@@ -5,8 +5,10 @@ import type { ApplicationDirection, InvitationInput } from "../../../api/types";
 
 const APPLICATIONS = ["employer-applications"] as const;
 
-export const useEmployerApplications = (direction: ApplicationDirection) =>
-  useCursorList([...APPLICATIONS, direction], (cursor) => applicationsApi.list({ direction }, cursor));
+export const useEmployerApplications = (direction: ApplicationDirection, vacancyId?: string) =>
+  useCursorList([...APPLICATIONS, direction, vacancyId], (cursor) =>
+    applicationsApi.list({ direction, vacancy_id: vacancyId }, cursor),
+  );
 
 function useApplicationMutation<A>(fn: (arg: A) => Promise<unknown>) {
   const client = useQueryClient();

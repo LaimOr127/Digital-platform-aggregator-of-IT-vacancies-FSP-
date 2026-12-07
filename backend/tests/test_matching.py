@@ -5,6 +5,7 @@ from types import SimpleNamespace
 
 from httpx import AsyncClient
 
+from app.core.config import Settings
 from app.models.enums import Grade, Specialization, VerificationTier, WorkFormat
 from app.services.matching.factors import (
     AssessmentFactor,
@@ -47,6 +48,20 @@ def vacancy(**overrides):
 
 def ctx(v) -> VacancyContext:
     return VacancyContext.of(v)
+
+
+def test_production_matching_ignores_fsp_and_rescales_scores(monkeypatch):
+    monkeypatch.setattr(
+        "app.services.matching.scorer.get_settings", lambda: Settings(app_env="prod")
+    )
+    profile = candidate(assessment_score=100)
+    ranked = strength(profile)
+    assert ranked.score == 100
+    assert all(
+        factor.key != "fsp"
+        for result in (ranked, match(vacancy(), profile), for_need(vacancy(), profile))
+        for factor in result.factors
+    )
 
 
 def candidate(**overrides) -> Candidate:

@@ -1,6 +1,7 @@
 import { screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { Route, Routes } from "react-router";
 import { bodyOf, json, renderWithApp, serveRoutes } from "../../../test/render";
 import { ApplicationsInbox } from "./ApplicationsInbox";
 import { VacancyBoard } from "./VacancyBoard";
@@ -44,10 +45,63 @@ const vacancy = {
   match: { score: 64, summary: "", factors: [] },
   application_status: null,
 };
+const vacancyId = "c6d84952-4025-4829-bb4c-b1a390aab23d";
+const vacancyRoute = `/app/vacancies/${vacancyId}`;
+const vacancyEndpoint = `/candidate/vacancies/${vacancyId}`;
+
+function renderVacancyLink(path = vacancyRoute) {
+  return renderWithApp(
+    <Routes><Route path="/app/vacancies/:vacancyId?" element={<VacancyBoard />} /></Routes>,
+    path,
+  );
+}
 
 afterEach(() => vi.unstubAllGlobals());
 
 describe("candidate contact flow", () => {
+  it("opens the shared vacancy, shows the description and refreshes the response status", async () => {
+    let status: string | null = null;
+    const fetchMock = serveRoutes({
+      [vacancyEndpoint]: () => json({
+        ...vacancy, id: vacancyId, description: "Настроить автотесты API", application_status: status,
+      }),
+      [`${vacancyEndpoint}/respond`]: () => {
+        status = "sent";
+        return json({ ...invitation, direction: "response" }, 201);
+      },
+    });
+    renderVacancyLink();
+    expect(await screen.findByText("Настроить автотесты API")).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Пройти тест" })).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Откликнуться" }));
+    await userEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Откликнуться" }));
+    expect(await screen.findByText("Отклик отправлен")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Откликнуться" })).not.toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Пройти тест" })).toHaveAttribute("href", "/app/assessment");
+    expect(bodyOf(fetchMock, `${vacancyEndpoint}/respond`)).toEqual({ message: "" });
+  });
+
+  it("offers a way back to the board when the shared vacancy is closed", async () => {
+    serveRoutes({});
+    renderVacancyLink();
+    expect(await screen.findByText("Вакансия недоступна")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Все вакансии" })).toHaveAttribute("href", "/app/vacancies");
+  });
+
+  it("offers the profile with a return link when a candidate has no contacts", async () => {
+    serveRoutes({
+      [vacancyEndpoint]: () => json({ ...vacancy, id: vacancyId }),
+      [`${vacancyEndpoint}/respond`]: () =>
+        json({ error: { code: "contacts_required", message: "добавьте контакт" } }, 409),
+    });
+    renderVacancyLink();
+    await userEvent.click(await screen.findByRole("button", { name: "Откликнуться" }));
+    await userEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Откликнуться" }));
+    expect(await screen.findByRole("link", { name: "Добавить контакты" })).toHaveAttribute(
+      "href", `/app?next=${encodeURIComponent(vacancyRoute)}`,
+    );
+  });
+
   it("shows the offer terms and accepts with explicit consent", async () => {
     const fetchMock = serveRoutes({
       "/candidate/applications": () => json({ items: [invitation], next_cursor: null }),
@@ -72,6 +126,7 @@ describe("candidate contact flow", () => {
     renderWithApp(<ApplicationsInbox direction="response" />);
     expect(await screen.findByText("Ваше письмо: Готова к собеседованию")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Отозвать отклик" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Пройти тест" })).toHaveAttribute("href", "/app/assessment");
   });
 
   it("responds to a vacancy with a cover letter", async () => {

@@ -5,9 +5,12 @@
 #   make dev               всё локально (http://localhost:8088, порт: HTTP_PORT в .env)
 #   make prod              всё на сервере
 SHELL := /bin/sh
-ALL   := db migrate api worker fsp-mock web proxy
-S     ?= $(ALL)
 MODE  ?= dev
+ALL   := db migrate api worker web proxy
+ifeq ($(MODE),dev)
+ALL   += fsp-mock
+endif
+S     ?= $(ALL)
 COMPOSE_FILES = -f deploy/compose.base.yml $(foreach s,$(ALL),-f deploy/compose.$(s).yml) -f deploy/compose.$(MODE).yml
 DC = docker compose --env-file .env $(COMPOSE_FILES)
 
@@ -94,9 +97,9 @@ load:           ## нагрузочный тест (k6): make load EMP=<токе
 	docker run --rm --network itmatch_edge -v "$$PWD/scripts/load:/load:ro" \
 	  -e EMP="$(EMP)" -e CAND="$(CAND)" -e VAC="$(VAC)" grafana/k6:2.3.0 run --quiet /load/catalog.js
 
-seed-demo:      ## демо-данные: make seed-demo N=500 C=6; стенд жюри — MODE=prod STAND=1, пароль входов — export DEMO_PASSWORD
+seed-demo:      ## демо-данные для локальной разработки: make seed-demo N=500 C=6
 	@# пароль передаётся по имени переменной: его значение не попадает в эхо команды и логи
-	@$(DC) exec -e DEMO_PASSWORD api python -m app.cli seed-demo --candidates "$(or $(N),500)" --companies "$(or $(C),6)" $(if $(STAND),--stand,)
+	@$(DC) exec -e DEMO_PASSWORD api python -m app.cli seed-demo --candidates "$(or $(N),500)" --companies "$(or $(C),6)"
 
 check-dupes:    ## копии файлов от iCloud/Finder ("file 2.py") ломают сборку — проверяем заранее
 	@./scripts/check-dupes.sh

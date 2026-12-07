@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Link, Navigate, useSearchParams } from "react-router";
 import { useAuth } from "../../auth/AuthProvider";
 import { safeNext } from "../../auth/portal";
+import { requestedVacancy, withNext } from "../../lib/vacancyLink";
 import { FullScreenSpinner } from "../../ui/Spinner";
 import { AuthLayout } from "./AuthLayout";
 import { LoginForm } from "./LoginForm";
@@ -10,10 +11,13 @@ import { RegisterForm, type Role } from "./RegisterForm";
 export default function AuthPage({ mode }: { mode: "login" | "register" }) {
   const auth = useAuth();
   const [params] = useSearchParams();
+  const next = params.get("next");
+  const vacancy = requestedVacancy(next);
+  const vacancyId = vacancy?.split("/").at(-1);
   const [role, setRole] = useState<Role>(params.get("role") === "employer" ? "employer" : "candidate");
   if (auth.status === "loading") return <FullScreenSpinner />;
   // единственная точка редиректа после входа: учитывает ?next= своего портала
-  if (auth.status === "authenticated") return <Navigate to={safeNext(params.get("next"), auth.user.role)} replace />;
+  if (auth.status === "authenticated") return <Navigate to={safeNext(next, auth.user.role)} replace />;
 
   const login = mode === "login";
   return (
@@ -22,17 +26,22 @@ export default function AuthPage({ mode }: { mode: "login" | "register" }) {
       title={login ? "Вход" : "Регистрация"}
       subtitle={
         <>
+          {vacancy && <span className="mb-2 block">Войдите как кандидат, чтобы открыть вакансию.</span>}
           {login ? "Нет аккаунта? " : "Уже есть аккаунт? "}
-          <Link to={login ? "/register" : "/login"} className="font-medium text-accent hover:underline">
+          <Link to={withNext(login ? "/register" : "/login", vacancy)} className="font-medium text-accent hover:underline">
             {login ? "Зарегистрироваться" : "Войти"}
           </Link>
         </>
       }
     >
       {login ? (
-        <LoginForm />
+        <LoginForm vacancyId={vacancyId} />
       ) : (
-        <RegisterForm role={role} onRoleChange={setRole} />
+        <RegisterForm
+          role={role}
+          onRoleChange={setRole}
+          vacancyId={role === "candidate" ? vacancyId : undefined}
+        />
       )}
     </AuthLayout>
   );

@@ -16,7 +16,7 @@ class Settings(BaseSettings):
     )
 
     app_env: Literal["dev", "test", "prod"] = "dev"
-    app_name: str = "IT Match FSP"
+    app_name: str = "IT Match"
     log_level: str = "INFO"
 
     db_host: str = "db"
@@ -93,6 +93,10 @@ class Settings(BaseSettings):
     @property
     def is_prod(self) -> bool:
         return self.app_env == "prod"
+
+    @property
+    def fsp_enabled(self) -> bool:
+        return not self.is_prod
 
     @property
     def database_url(self) -> str:

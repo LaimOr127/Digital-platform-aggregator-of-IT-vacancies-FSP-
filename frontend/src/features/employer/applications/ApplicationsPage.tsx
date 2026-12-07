@@ -2,6 +2,7 @@
 // После контакта — собеседование (по желанию) и оффер.
 import { CalendarPlus, Check, Inbox, Undo2, X } from "lucide-react";
 import { useState } from "react";
+import { errorMessage } from "../../../api/errors";
 import type { ApplicationDirection, EmployerApplication } from "../../../api/types";
 import { daysLeft, formatDate, labels } from "../../../lib/format";
 import { applicationTone } from "../../../lib/tones";
@@ -11,10 +12,11 @@ import { Button } from "../../../ui/Button";
 import { ConfirmDialog } from "../../../ui/ConfirmDialog";
 import { CursorListView } from "../../../ui/CursorListView";
 import { Dialog } from "../../../ui/Dialog";
-import { Field, Input } from "../../../ui/form";
+import { Field, Input, Select } from "../../../ui/form";
 import { Segmented } from "../../../ui/Segmented";
 import { useAction } from "../../../ui/useAction";
 import { ContactsReveal } from "../ContactsReveal";
+import { useVacancies } from "../hooks";
 import { InviteDialog } from "../interviews/InviteDialog";
 import {
   useAcceptResponse,
@@ -32,10 +34,11 @@ const TABS: { value: ApplicationDirection; label: string }[] = [
 
 export function ApplicationsPage() {
   const [tab, setTab] = useState<ApplicationDirection>("invitation");
+  const [vacancyId, setVacancyId] = useState("");
   const [withdrawing, setWithdrawing] = useState<EmployerApplication | null>(null);
   const [answering, setAnswering] = useState<EmployerApplication | null>(null);
   const [scheduling, setScheduling] = useState<EmployerApplication | null>(null);
-  const list = useEmployerApplications(tab);
+  const list = useEmployerApplications(tab, tab === "response" ? vacancyId || undefined : undefined);
   const withdraw = useWithdrawInvitation();
   const decline = useDeclineResponse();
   const run = useAction();
@@ -46,8 +49,9 @@ export function ApplicationsPage() {
         title="Приглашения и отклики"
         text="Статусы: отправлено → просмотрено → принято или отклонено. Контакты кандидата откроются, когда он примет приглашение или откликнется сам."
       />
-      <div className="mb-6">
+      <div className="mb-6 flex flex-wrap items-start gap-x-6 gap-y-4">
         <Segmented label="Вид обращений" value={tab} options={TABS} onChange={setTab} />
+        {tab === "response" && <VacancyFilter value={vacancyId} onChange={setVacancyId} />}
       </div>
       <CursorListView
         query={list}
@@ -57,7 +61,9 @@ export function ApplicationsPage() {
           text:
             tab === "invitation"
               ? "Найдите кандидата в каталоге и пригласите его с описанием предложения и вилкой."
-              : "Опубликуйте вакансию — кандидаты без приглашений смогут откликнуться сами.",
+              : vacancyId
+                ? "Когда кандидат откликнется на эту вакансию, его отклик появится здесь."
+                : "Опубликуйте вакансию, чтобы кандидаты могли откликнуться самостоятельно.",
         }}
       >
         {(item) => (
@@ -87,6 +93,28 @@ export function ApplicationsPage() {
   );
 }
 
+function VacancyFilter({ value, onChange }: { value: string; onChange: (id: string) => void }) {
+  const vacancies = useVacancies(undefined);
+  return (
+    <div className="w-full max-w-sm">
+      <Field label="Вакансия" error={vacancies.error ? errorMessage(vacancies.error) : undefined}>
+        <Select
+          options={vacancies.items.map((vacancy) => ({ value: vacancy.id, label: vacancy.title }))}
+          placeholder={vacancies.isPending ? "Загружаем вакансии…" : "Все вакансии"}
+          disabled={vacancies.isPending}
+          value={value}
+          onChange={(event) => onChange(event.target.value)}
+        />
+      </Field>
+      {vacancies.hasNextPage && (
+        <Button variant="ghost" size="sm" onClick={() => vacancies.fetchNextPage()} loading={vacancies.isFetchingNextPage}>
+          Показать ещё вакансии
+        </Button>
+      )}
+    </div>
+  );
+}
+
 type RowProps = {
   item: EmployerApplication;
   onWithdraw: () => void;
@@ -99,8 +127,9 @@ function Row({ item, onWithdraw, onAccept, onDecline, onSchedule }: RowProps) {
   const contacts = useApplicationContacts();
   const open = item.status === "sent" || item.status === "viewed";
   const left = open ? daysLeft(item.expires_at) : null;
-  const who = item.candidate
-    ? `Кандидат #${item.candidate.anon_id.slice(0, 6).toUpperCase()}${item.candidate.category ? ` · ${item.candidate.category.title}` : ""}`
+  const candidate = item.candidate;
+  const who = candidate
+    ? `Кандидат #${candidate.anon_id.slice(0, 6).toUpperCase()}`
     : "Кандидат скрыл профиль из каталога";
   return (
     <article className="rounded-2xl border border-line bg-surface p-5">
@@ -111,6 +140,16 @@ function Row({ item, onWithdraw, onAccept, onDecline, onSchedule }: RowProps) {
         </div>
         <Badge tone={applicationTone[item.status]}>{labels.applicationStatus[item.status]}</Badge>
       </div>
+      {candidate && (
+        <p className="mt-2 text-sm text-muted">
+          {candidate.category
+            ? <>
+                Подтверждённый тест: {candidate.category.title}
+                {candidate.assessment_score != null && ` · ${candidate.assessment_score} из 100`}
+              </>
+            : "Подтверждённого результата теста пока нет."}
+        </p>
+      )}
       <p className="mt-3 text-sm">
         <span className="font-medium tabular"><Salary min={item.salary_min} max={item.salary_max} /></span>
         <span className="text-muted"> · {formatDate(item.created_at)}</span>
