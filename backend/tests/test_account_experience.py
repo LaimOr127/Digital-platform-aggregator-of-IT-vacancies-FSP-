@@ -1,0 +1,567 @@
+import asyncio
+import os
+import subprocess
+import sys
+import uuid
+from contextlib import asynccontextmanager
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import NamedTuple
+
+import pytest
+from pydantic import ValidationError
+from sqlalchemy import String, func, select, text, update
+from sqlalchemy.exc import DBAPIError
+from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
+
+from app.core.errors import ForbiddenError
+from app.db.session import SYSTEM_ROLE, Database, set_rls_context
+from app.models import (
+    AccountOnboarding,
+    AccountPreferences,
+    Application,
+    CandidateProfile,
+    CompanyMember,
+    EmployerCompany,
+    Interview,
+    SectionView,
+    User,
+    Vacancy,
+)
+from app.models.enums import (
+    ApplicationDirection,
+    ApplicationStatus,
+    CompanyStatus,
+    Grade,
+    InterviewFormat,
+    MemberRole,
+    UserRole,
+    VacancyStatus,
+    WorkFormat,
+)
+from app.schemas.account_experience import (
+    OnboardingOut,
+    OnboardingPatch,
+    PreferencesInitialize,
+    PreferencesInitializePatch,
+    PreferencesPatch,
+)
+from app.services.access import Principal
+from app.services.account_experience import (
+    AccountExperienceService,
+    RecipientPreferences,
+    read_recipient_preferences,
+)
+from app.services.updates import SeenMarks
+from tests.conftest import POSTGRES_URL
+
+
+@asynccontextmanager
+async def _session(db: Database, principal: Principal):
+    async with db.sessionmaker() as session:
+        await set_rls_context(session, principal.user_id, principal.role)
+        yield session
+
+
+async def _user(session: AsyncSession, label: str, role: UserRole) -> Principal:
+    user = User(email=f"{label}@example.test", password_hash="synthetic", role=role)
+    session.add(user)
+    await session.flush()
+    return Principal(user_id=user.id, role=role)
+
+
+@dataclass(frozen=True)
+class World:
+    candidate: Principal
+    other_candidate: Principal
+    employer: Principal
+    colleague: Principal
+    other_employer: Principal
+
+
+async def _seed_world(db: Database) -> World:
+    now = datetime.now(UTC)
+    async with db.sessionmaker() as session:
+        await set_rls_context(session, None, SYSTEM_ROLE)
+        candidate = await _user(session, "candidate", UserRole.CANDIDATE)
+        other_candidate = await _user(session, "other-candidate", UserRole.CANDIDATE)
+        employer = await _user(session, "employer", UserRole.EMPLOYER)
+        colleague = await _user(session, "colleague", UserRole.EMPLOYER)
+        other_employer = await _user(session, "other-employer", UserRole.EMPLOYER)
+        company = EmployerCompany(name="Synthetic A", status=CompanyStatus.APPROVED)
+        other_company = EmployerCompany(name="Synthetic B", status=CompanyStatus.APPROVED)
+        profile = CandidateProfile(
+            user_id=candidate.user_id, title=" Developer ", grade=Grade.MIDDLE
+        )
+        other_profile = CandidateProfile(
+            user_id=other_candidate.user_id, title=" \t\n", grade=Grade.MIDDLE
+        )
+        session.add_all([company, other_company, profile, other_profile])
+        await session.flush()
+        employer = Principal(employer.user_id, employer.role, company_id=company.id)
+        colleague = Principal(colleague.user_id, colleague.role, company_id=company.id)
+        other_employer = Principal(
+            other_employer.user_id, other_employer.role, company_id=other_company.id
+        )
+        session.add_all(
+            CompanyMember(company_id=actor.company_id, user_id=actor.user_id, role=MemberRole.OWNER)
+            for actor in (employer, colleague, other_employer)
+        )
+        vacancy = Vacancy(
+            company_id=company.id,
+            created_by=employer.user_id,
+            title="Developer",
+            grade=Grade.MIDDLE,
+            work_format=WorkFormat.REMOTE,
+            salary_min=100,
+            salary_max=200,
+            status=VacancyStatus.CLOSED,
+            expires_at=now,
+        )
+        session.add(vacancy)
+        await session.flush()
+        response = Application(
+            direction=ApplicationDirection.RESPONSE,
+            company_id=company.id,
+            profile_id=profile.id,
+            vacancy_id=vacancy.id,
+            created_by=candidate.user_id,
+            status=ApplicationStatus.ACCEPTED,
+            responded_at=now,
+            company_name=company.name,
+            title="Developer",
+            grade=Grade.MIDDLE,
+            work_format=WorkFormat.REMOTE,
+            salary_min=100,
+            salary_max=200,
+            expires_at=now,
+        )
+        invitation = Application(
+            direction=ApplicationDirection.INVITATION,
+            company_id=other_company.id,
+            profile_id=other_profile.id,
+            created_by=other_employer.user_id,
+            status=ApplicationStatus.ACCEPTED,
+            responded_at=now,
+            company_name=other_company.name,
+            title="Synthetic invitation",
+            grade=Grade.MIDDLE,
+            work_format=WorkFormat.REMOTE,
+            salary_min=100,
+            salary_max=200,
+            expires_at=now,
+        )
+        session.add_all([response, invitation])
+        await session.flush()
+        for actor, target, application, slots in (
+            (employer, profile, response, [now.isoformat()]),
+            (other_employer, other_profile, invitation, []),
+        ):
+            session.add(
+                Interview(
+                    company_id=actor.company_id,
+                    profile_id=target.id,
+                    created_by=actor.user_id,
+                    vacancy_id=application.vacancy_id,
+                    application_id=application.id,
+                    company_name=application.company_name,
+                    vacancy_title=application.title,
+                    slots=slots,
+                    format=InterviewFormat.ONLINE,
+                    location="Synthetic room",
+                    interviewer="Synthetic interviewer",
+                    expires_at=now,
+                )
+            )
+        await session.commit()
+    return World(candidate, other_candidate, employer, colleague, other_employer)
+
+
+def _done(progress: OnboardingOut) -> set[str]:
+    return {step.id for step in progress.steps if step.completed}
+
+
+async def test_preferences_initialize_and_manual_patch(db: Database):
+    async with db.sessionmaker() as setup:
+        account = await _user(setup, "prefs", UserRole.CANDIDATE)
+        await setup.commit()
+    async with _session(db, account) as session:
+        service = AccountExperienceService(session, account)
+        default = await service.get_preferences()
+        assert default.model_dump() == {
+            "locale": None,
+            "country": None,
+            "currency": "RUB",
+            "timezone": "UTC",
+        }
+        assert await service.patch_preferences(PreferencesPatch()) == default
+        assert (
+            await service.patch_preferences(
+                PreferencesInitializePatch(initialize=PreferencesInitialize())
+            )
+            == default
+        )
+        assert await session.get(AccountPreferences, account.user_id) is None
+
+        await service.patch_preferences(PreferencesPatch(country="US", currency="JPY"))
+        await service.patch_preferences(
+            PreferencesInitializePatch(initialize=PreferencesInitialize(timezone="UTC"))
+        )
+        prefs = await service.patch_preferences(
+            PreferencesInitializePatch(
+                initialize=PreferencesInitialize(locale="ru", timezone="Asia/Tokyo")
+            )
+        )
+        assert prefs.model_dump() == {
+            "locale": "ru",
+            "country": "US",
+            "currency": "JPY",
+            "timezone": "UTC",
+        }
+        await service.patch_preferences(
+            PreferencesPatch(locale=None, country=None, timezone="Europe/Paris")
+        )
+        prefs = await service.patch_preferences(
+            PreferencesInitializePatch(
+                initialize=PreferencesInitialize(locale="en", timezone="UTC")
+            )
+        )
+        assert prefs.model_dump() == {
+            "locale": None,
+            "country": None,
+            "currency": "JPY",
+            "timezone": "Europe/Paris",
+        }
+
+
+async def test_onboarding_domain_records_and_idempotent_ui_mark(db: Database):
+    world = await _seed_world(db)
+    async with _session(db, world.candidate) as session:
+        service = AccountExperienceService(session, world.candidate)
+        progress = await service.get_onboarding()
+        assert progress.status == "active"
+        assert _done(progress) == {"profile_filled", "application_sent", "application_answered"}
+        assert await session.get(AccountOnboarding, (world.candidate.user_id, "candidate")) is None
+        first_skip = await service.patch_onboarding(OnboardingPatch(action="skip"))
+        assert first_skip.status == "skipped"
+        assert await service.patch_onboarding(OnboardingPatch(action="skip")) == first_skip
+        assert await service.patch_onboarding(OnboardingPatch(action="resume")) == progress
+        assert await service.patch_onboarding(OnboardingPatch(action="resume")) == progress
+
+        marks = SeenMarks(session, world.candidate.user_id)
+        await marks.mark("applications")
+        assert await service.get_onboarding() == progress
+        await marks.mark("vacancies")
+        completed = await service.get_onboarding()
+        await marks.mark("vacancies")
+        assert await service.get_onboarding() == completed
+        assert completed.status == "completed"
+        assert _done(completed) == _done(progress) | {"vacancies_opened"}
+        marks_count = (
+            select(func.count()).select_from(SectionView).where(SectionView.section == "vacancies")
+        )
+        assert await session.scalar(marks_count) == 1
+        assert await service.patch_onboarding(OnboardingPatch(action="skip")) == completed
+
+    async with _session(db, world.other_candidate) as session:
+        assert (
+            _done(await AccountExperienceService(session, world.other_candidate).get_onboarding())
+            == set()
+        )
+    async with _session(db, world.employer) as session:
+        service = AccountExperienceService(session, world.employer)
+        await SeenMarks(session, world.employer.user_id).mark("applications")
+        assert (await service.get_onboarding()).status == "completed"
+    async with _session(db, world.colleague) as session:
+        service = AccountExperienceService(session, world.colleague)
+        assert _done(await service.get_onboarding()) == {
+            "application_received",
+            "application_answered",
+        }
+    async with _session(db, world.other_employer) as session:
+        assert (
+            _done(await AccountExperienceService(session, world.other_employer).get_onboarding())
+            == set()
+        )
+
+    with pytest.raises(ValidationError):
+        OnboardingPatch.model_validate(
+            {"action": "skip", "steps": [{"id": "vacancy_published", "completed": True}]}
+        )
+    with pytest.raises(ValidationError):
+        OnboardingPatch.model_validate({"action": "application_sent"})
+
+
+@pytest.mark.parametrize("role", [UserRole.ADMIN, UserRole.EMPLOYER])
+async def test_onboarding_requires_candidate_or_employer_member(db: Database, role: UserRole):
+    async with db.sessionmaker() as setup:
+        account = await _user(setup, "no-onboarding", role)
+        await setup.commit()
+    async with _session(db, account) as session:
+        service = AccountExperienceService(session, account)
+        with pytest.raises(ForbiddenError):
+            await service.get_onboarding()
+        with pytest.raises(ForbiddenError):
+            await service.patch_onboarding(OnboardingPatch(action="resume"))
+        assert (await service.patch_preferences(PreferencesPatch(currency="EUR"))).currency == "EUR"
+
+
+async def test_onboarding_state_is_per_role(db: Database):
+    async with db.sessionmaker() as setup:
+        await set_rls_context(setup, None, SYSTEM_ROLE)
+        candidate = await _user(setup, "role-change", UserRole.CANDIDATE)
+        company = EmployerCompany(name="Synthetic role change")
+        setup.add(company)
+        await setup.commit()
+
+    async with _session(db, candidate) as session:
+        service = AccountExperienceService(session, candidate)
+        await service.patch_preferences(PreferencesPatch(currency="EUR"))
+        await service.patch_onboarding(OnboardingPatch(action="skip"))
+
+    async with db.sessionmaker() as setup:
+        await set_rls_context(setup, None, SYSTEM_ROLE)
+        await setup.execute(
+            update(User).where(User.id == candidate.user_id).values(role=UserRole.EMPLOYER)
+        )
+        setup.add(
+            CompanyMember(company_id=company.id, user_id=candidate.user_id, role=MemberRole.OWNER)
+        )
+        await setup.commit()
+
+    employer = Principal(candidate.user_id, UserRole.EMPLOYER, company_id=company.id)
+    async with _session(db, employer) as session:
+        service = AccountExperienceService(session, employer)
+        assert (await service.get_preferences()).currency == "EUR"
+        assert (await service.get_onboarding()).status == "active"
+        if db.engine.dialect.name == "postgresql":
+            assert await session.get(AccountOnboarding, (employer.user_id, "candidate")) is None
+
+
+@pytest.mark.skipif(not POSTGRES_URL, reason="requires PostgreSQL RLS")
+async def test_recipient_reader_and_account_rls(db: Database):
+    async with db.sessionmaker() as setup:
+        owner = await _user(setup, "prefs-owner", UserRole.CANDIDATE)
+        intruder = await _user(setup, "prefs-intruder", UserRole.CANDIDATE)
+        admin = await _user(setup, "prefs-admin", UserRole.ADMIN)
+        await setup.commit()
+
+    async with _session(db, owner) as session:
+        service = AccountExperienceService(session, owner)
+        await service.patch_preferences(PreferencesPatch(locale="en", timezone="Asia/Tokyo"))
+        await service.patch_onboarding(OnboardingPatch(action="skip"))
+        assert await session.get(AccountPreferences, owner.user_id) is not None
+
+    for actor in (intruder, admin):
+        async with _session(db, actor) as session:
+            assert await session.get(AccountOnboarding, (owner.user_id, "candidate")) is None
+            assert await session.get(AccountPreferences, owner.user_id) is None
+            assert await read_recipient_preferences(session, [owner.user_id]) == {
+                owner.user_id: RecipientPreferences()
+            }
+            changed = await session.execute(
+                update(AccountPreferences)
+                .where(AccountPreferences.user_id == owner.user_id)
+                .values(timezone="UTC")
+                .returning(AccountPreferences.user_id)
+            )
+            assert changed.first() is None
+
+    async with db.sessionmaker() as worker:
+        assert await read_recipient_preferences(worker, []) == {}
+        assert not worker.in_transaction()
+        assert await worker.get(AccountPreferences, owner.user_id) is None
+        await set_rls_context(worker, None, SYSTEM_ROLE)
+        transaction = worker.get_transaction()
+        missing = uuid.uuid4()
+        assert await read_recipient_preferences(
+            worker, [owner.user_id, intruder.user_id, missing]
+        ) == {
+            owner.user_id: RecipientPreferences("en", "Asia/Tokyo"),
+            intruder.user_id: RecipientPreferences(),
+            missing: RecipientPreferences(),
+        }
+        assert worker.get_transaction() is transaction
+        assert await worker.scalar(text("SELECT current_setting('app.role')")) == SYSTEM_ROLE
+        assert await worker.get(AccountOnboarding, (owner.user_id, "candidate")) is None
+        changed = await worker.execute(
+            update(AccountPreferences).values(timezone="UTC").returning(AccountPreferences.user_id)
+        )
+        assert changed.first() is None
+        worker.add(AccountPreferences(user_id=intruder.user_id))
+        with pytest.raises(DBAPIError) as error:
+            await worker.flush()
+        assert error.value.orig.sqlstate == "42501"
+        await worker.rollback()
+
+
+class ConcurrentPatch(NamedTuple):
+    first: PreferencesPatch | PreferencesInitializePatch
+    second: PreferencesPatch | PreferencesInitializePatch
+    locale: str | None
+    timezone: str
+
+
+_INITIAL = PreferencesInitializePatch(
+    initialize=PreferencesInitialize(locale="en", timezone="Asia/Tokyo")
+)
+_MANUAL = PreferencesPatch(locale=None, timezone="Europe/Paris")
+
+
+@pytest.mark.skipif(not POSTGRES_URL, reason="requires concurrent PostgreSQL writers")
+@pytest.mark.parametrize(
+    "case",
+    [
+        ConcurrentPatch(
+            PreferencesPatch(locale="en"),
+            PreferencesPatch(timezone="Asia/Tokyo"),
+            "en",
+            "Asia/Tokyo",
+        ),
+        ConcurrentPatch(_MANUAL, _INITIAL, None, "Europe/Paris"),
+        ConcurrentPatch(_INITIAL, _MANUAL, None, "Europe/Paris"),
+        ConcurrentPatch(
+            PreferencesInitializePatch(initialize=PreferencesInitialize(locale="ru")),
+            _INITIAL,
+            "ru",
+            "Asia/Tokyo",
+        ),
+    ],
+    ids=[
+        "manual-disjoint-first-write",
+        "manual-before-initialize",
+        "initialize-before-manual",
+        "initialize-per-field",
+    ],
+)
+async def test_concurrent_preference_patches(
+    db: Database, monkeypatch: pytest.MonkeyPatch, case: ConcurrentPatch
+):
+    async with db.sessionmaker() as setup:
+        account = await _user(setup, "concurrent-patches", UserRole.CANDIDATE)
+        await setup.commit()
+
+    if not (isinstance(case.first, PreferencesPatch) and isinstance(case.second, PreferencesPatch)):
+        async with _session(db, account) as setup:
+            await AccountExperienceService(setup, account).patch_preferences(
+                PreferencesPatch(country="JP", currency="EUR")
+            )
+        country, currency = "JP", "EUR"
+    else:
+        country, currency = None, "RUB"
+
+    async with (
+        _session(db, account) as first,
+        _session(db, account) as second,
+        _session(db, account) as observer,
+    ):
+        first_pid = await first.scalar(text("SELECT pg_backend_pid()"))
+        second_pid = await second.scalar(text("SELECT pg_backend_pid()"))
+        first_ready, release = asyncio.Event(), asyncio.Event()
+        original_commit = first.commit
+
+        async def commit_when_released() -> None:
+            first_ready.set()
+            await release.wait()
+            await original_commit()
+
+        monkeypatch.setattr(first, "commit", commit_when_released)
+        async with asyncio.TaskGroup() as tasks:
+            tasks.create_task(
+                AccountExperienceService(first, account).patch_preferences(case.first)
+            )
+            try:
+                await asyncio.wait_for(first_ready.wait(), timeout=5)
+                tasks.create_task(
+                    AccountExperienceService(second, account).patch_preferences(case.second)
+                )
+                async with asyncio.timeout(5):
+                    while first_pid not in await observer.scalar(
+                        text("SELECT pg_blocking_pids(:pid)"), {"pid": second_pid}
+                    ):
+                        await asyncio.sleep(0.01)
+            finally:
+                release.set()
+
+        final = await AccountExperienceService(observer, account).get_preferences()
+        assert final.model_dump() == {
+            "locale": case.locale,
+            "timezone": case.timezone,
+            "country": country,
+            "currency": currency,
+        }
+
+
+@pytest.mark.skipif(not POSTGRES_URL, reason="requires PostgreSQL migrations")
+async def test_account_experience_migration_round_trip_preserves_previous_rows(db: Database):
+    assert POSTGRES_URL is not None
+    backend = Path(__file__).resolve().parents[1]
+
+    async def migrate(operation: str, revision: str) -> None:
+        await db.engine.dispose()
+        await asyncio.to_thread(
+            subprocess.run,
+            [sys.executable, "-m", "alembic", operation, revision],
+            cwd=backend,
+            env={**os.environ, "DATABASE_URL_OVERRIDE": POSTGRES_URL},
+            check=True,
+        )
+
+    owner = create_async_engine(POSTGRES_URL)
+
+    async def historical_rows() -> dict[str, list[str]]:
+        async with owner.connect() as connection:
+            snapshot = {}
+            for model in (
+                User,
+                CandidateProfile,
+                EmployerCompany,
+                CompanyMember,
+                Vacancy,
+                Application,
+                Interview,
+                SectionView,
+            ):
+                table = model.__table__
+                rows = await connection.scalars(
+                    select(func.to_jsonb(table.table_valued()).cast(String))
+                )
+                snapshot[table.name] = sorted(rows)
+            return snapshot
+
+    try:
+        await migrate("downgrade", "0025")
+        world = await _seed_world(db)
+        async with _session(db, world.candidate) as session:
+            await SeenMarks(session, world.candidate.user_id).mark("vacancies")
+        before = await historical_rows()
+        assert all(before.values())
+
+        await migrate("upgrade", "0026")
+        assert await historical_rows() == before
+        async with _session(db, world.candidate) as session:
+            service = AccountExperienceService(session, world.candidate)
+            assert (await service.get_onboarding()).status == "completed"
+            await service.patch_onboarding(OnboardingPatch(action="skip"))
+            await service.patch_preferences(PreferencesPatch(locale="en"))
+        async with owner.connect() as connection:
+            for model in (AccountPreferences, AccountOnboarding):
+                assert await connection.scalar(select(func.count()).select_from(model)) == 1
+
+        await migrate("downgrade", "0025")
+        async with owner.connect() as connection:
+            assert (
+                await connection.scalar(text("SELECT to_regclass('account_preferences')")) is None
+            )
+            assert await connection.scalar(text("SELECT to_regclass('account_onboarding')")) is None
+        assert await historical_rows() == before
+
+        await migrate("upgrade", "0026")
+        assert await historical_rows() == before
+        async with owner.connect() as connection:
+            for model in (AccountPreferences, AccountOnboarding):
+                assert await connection.scalar(select(func.count()).select_from(model)) == 0
+    finally:
+        await migrate("upgrade", "head")
+        await owner.dispose()
