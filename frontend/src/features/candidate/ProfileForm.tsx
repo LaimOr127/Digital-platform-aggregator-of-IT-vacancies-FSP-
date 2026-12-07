@@ -36,7 +36,7 @@ function Section({ title, text, children }: { title: string; text?: string; chil
     <Card>
       <CardTitle>{title}</CardTitle>
       {text && <p className="mt-1 text-sm text-muted">{text}</p>}
-      <div className="mt-5 grid gap-5 sm:grid-cols-2">{children}</div>
+      <div className="mt-5 grid grid-cols-1 gap-5 sm:grid-cols-2">{children}</div>
     </Card>
   );
 }

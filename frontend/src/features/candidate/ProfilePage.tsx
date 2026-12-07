@@ -61,7 +61,7 @@ export function ProfilePage() {
       {!error && (!profile.data || !skills.data) && <LoadingBlock />}
       {profile.data && !profile.data.confirmed_grade && <OnboardingCard surveyed={Boolean(profile.data.specialization)} />}
       {profile.data && skills.data && (
-        <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_320px]">
+        <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-[minmax(0,1fr)_320px]">
           <ProfileForm
             profile={profile.data}
             skills={skills.data}
