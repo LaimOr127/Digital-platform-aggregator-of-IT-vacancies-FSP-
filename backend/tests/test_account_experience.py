@@ -1,4 +1,5 @@
 import asyncio
+import json
 import os
 import subprocess
 import sys
@@ -12,7 +13,7 @@ from typing import NamedTuple
 import pytest
 from httpx import AsyncClient
 from pydantic import TypeAdapter, ValidationError
-from sqlalchemy import String, func, insert, select, text, update
+from sqlalchemy import String, func, insert, select, table, text, update
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
 
@@ -86,7 +87,7 @@ class World:
     invitation_id: uuid.UUID
 
 
-async def _seed_world(db: Database) -> World:
+async def _seed_world(db: Database, *, legacy_profiles: bool = False) -> World:
     now = datetime.now(UTC)
     async with db.sessionmaker() as session:
         await set_rls_context(session, None, SYSTEM_ROLE)
@@ -98,12 +99,27 @@ async def _seed_world(db: Database) -> World:
         company = EmployerCompany(name="Synthetic A", status=CompanyStatus.APPROVED)
         other_company = EmployerCompany(name="Synthetic B", status=CompanyStatus.APPROVED)
         profile = CandidateProfile(
-            user_id=candidate.user_id, title=" Developer ", grade=Grade.MIDDLE
+            id=uuid.uuid4(), user_id=candidate.user_id, title=" Developer ", grade=Grade.MIDDLE
         )
         other_profile = CandidateProfile(
-            user_id=other_candidate.user_id, title=" \t\n", grade=Grade.MIDDLE
+            id=uuid.uuid4(), user_id=other_candidate.user_id, title=" \t\n", grade=Grade.MIDDLE
         )
-        session.add_all([company, other_company, profile, other_profile])
+        if legacy_profiles:
+            # Profiles before 0030 have no version or import provenance columns.
+            await session.execute(
+                text("""
+                    INSERT INTO candidate_profiles
+                        (id, user_id, anon_id, title, grade, verification_tier, is_hidden)
+                    VALUES (:id, :user_id, :anon_id, :title, 'middle', 'self_declared', false)
+                """),
+                [
+                    dict(id=p.id, user_id=p.user_id, anon_id=uuid.uuid4(), title=p.title)
+                    for p in (profile, other_profile)
+                ],
+            )
+        else:
+            session.add_all([profile, other_profile])
+        session.add_all([company, other_company])
         await session.flush()
         employer = Principal(employer.user_id, employer.role, company_id=company.id)
         colleague = Principal(colleague.user_id, colleague.role, company_id=company.id)
@@ -881,6 +897,124 @@ async def _migrate(db: Database, operation: str, revision: str) -> None:
 
 
 @pytest.mark.skipif(not POSTGRES_URL, reason="requires PostgreSQL migrations")
+async def test_onboarding_event_migration_round_trip_preserves_history(db: Database):
+    assert POSTGRES_URL
+    owner = create_async_engine(POSTGRES_URL)
+    history_tables = (
+        User.__table__,
+        CandidateProfile.__table__,
+        EmployerCompany.__table__,
+        CompanyMember.__table__,
+        Vacancy.__table__,
+        Application.__table__,
+        Interview.__table__,
+        SectionView.__table__,
+        AccountPreferences.__table__,
+        AccountOnboarding.__table__,
+        table("profile_import_batches"),
+        table("external_identities"),
+    )
+
+    async def historical_rows() -> dict[str, list[str]]:
+        async with owner.connect() as connection:
+            snapshot = {}
+            for history in history_tables:
+                rows = await connection.scalars(
+                    select(func.to_jsonb(history.table_valued()).cast(String))
+                )
+                snapshot[history.name] = sorted(rows)
+            return snapshot
+
+    try:
+        await _migrate(db, "downgrade", "0031")
+        world = await _seed_world(db)
+        await _publish_onboarding_vacancy(db, world)
+        async with owner.begin() as connection:
+            linked_user = {"user_id": world.candidate.user_id}
+            await connection.execute(
+                text("""
+                INSERT INTO external_identities (id, user_id, provider, issuer, subject, linked_at)
+                VALUES (:id, :user_id, 'synthetic', 'https://issuer.example.test', 'subject', now())
+            """),
+                {"id": uuid.uuid4(), **linked_user},
+            )
+            await connection.execute(
+                text("""
+                INSERT INTO profile_import_batches (id, profile_id)
+                SELECT :id, id FROM candidate_profiles WHERE user_id = :user_id
+            """),
+                {"id": uuid.uuid4(), **linked_user},
+            )
+        async with _session(db, world.employer) as session:
+            await session.execute(
+                update(Vacancy)
+                .where(Vacancy.id == world.vacancy_id)
+                .values(published_by=world.employer.user_id)
+            )
+            await SeenMarks(session, world.employer.user_id).mark("applications")
+        async with _session(db, world.candidate) as session:
+            await SeenMarks(session, world.candidate.user_id).mark("vacancies")
+            session.add(
+                AccountOnboarding(user_id=world.candidate.user_id, role="candidate", skipped=True)
+            )
+            await AccountExperienceService(session, world.candidate).patch_preferences(
+                PreferencesPatch(locale="en")
+            )
+        before = await historical_rows()
+        assert all(before.values())
+
+        await _migrate(db, "upgrade", "0032")
+        assert await historical_rows() == before
+        async with owner.connect() as connection:
+            assert list(await connection.scalars(select(AccountOnboardingEvent.id))) == []
+
+        for actor, action, source_id, status in (
+            (world.candidate, "application_answer_opened", world.response_id, "skipped"),
+            (world.employer, "vacancy_link_copied", world.vacancy_id, "active"),
+        ):
+            async with _session(db, actor) as session:
+                service = AccountExperienceService(session, actor)
+                historical = await service.get_onboarding()
+                assert historical.status == status
+                assert {step.id for step in historical.steps if not step.completed} == {action}
+                assert (await _record_onboarding(service, action, source_id)).status == "completed"
+        assert await historical_rows() == before
+        async with owner.connect() as connection:
+            event = AccountOnboardingEvent.__table__
+            rows = [
+                json.loads(row)
+                for row in await connection.scalars(
+                    select(func.to_jsonb(event.table_valued()).cast(String))
+                )
+            ]
+            assert len(rows) == 2
+            assert all(set(row) == {"id", "user_id", "action", "company_id"} for row in rows)
+            assert {(row["user_id"], row["action"], row["company_id"]) for row in rows} == {
+                (str(world.candidate.user_id), "application_answer_opened", None),
+                (
+                    str(world.employer.user_id),
+                    "vacancy_link_copied",
+                    str(world.employer.company_id),
+                ),
+            }
+
+        await _migrate(db, "downgrade", "0031")
+        assert await historical_rows() == before
+        async with owner.connect() as connection:
+            assert (
+                await connection.scalar(text("SELECT to_regclass('account_onboarding_events')"))
+                is None
+            )
+        await _migrate(db, "upgrade", "0032")
+        assert await historical_rows() == before
+        async with owner.connect() as connection:
+            assert list(await connection.scalars(select(AccountOnboardingEvent.id))) == []
+    finally:
+        await _migrate(db, "upgrade", "head")
+        await owner.dispose()
+
+
+@pytest.mark.skipif(not POSTGRES_URL, reason="requires PostgreSQL migrations")
 async def test_account_experience_migration_round_trip_preserves_previous_rows(db: Database):
     assert POSTGRES_URL is not None
     owner = create_async_engine(POSTGRES_URL)
@@ -907,7 +1041,7 @@ async def test_account_experience_migration_round_trip_preserves_previous_rows(d
 
     try:
         await _migrate(db, "downgrade", "0025")
-        world = await _seed_world(db)
+        world = await _seed_world(db, legacy_profiles=True)
         async with _session(db, world.candidate) as session:
             await SeenMarks(session, world.candidate.user_id).mark("vacancies")
         before = await historical_rows()
@@ -963,7 +1097,7 @@ async def test_vacancy_publisher_round_trip_preserves_vacancies_and_unknown_hist
 
     try:
         await _migrate(db, "downgrade", "0026")
-        world = await _seed_world(db)
+        world = await _seed_world(db, legacy_profiles=True)
         async with owner.begin() as connection:
             historical_id = await connection.scalar(
                 update(vacancies)
@@ -1029,7 +1163,7 @@ async def test_first_publication_pending_round_trip_from_0028(
 
     try:
         await _migrate(db, "downgrade", "0028")
-        world = await _seed_world(db)
+        world = await _seed_world(db, legacy_profiles=True)
         confirmed_id = uuid.uuid4()
         async with owner.begin() as connection:
             await connection.execute(
