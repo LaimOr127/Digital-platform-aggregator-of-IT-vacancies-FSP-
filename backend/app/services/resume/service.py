@@ -20,7 +20,7 @@ from app.services.resume.llm import AiProfile, AiResumeParser
 from app.services.skill_matching import SkillDictionary
 from app.services.specializations import ROLES, SOFT_SKILLS, specialization_for
 
-_EXTRACT_TIMEOUT = 15  # секунд: «тяжёлый» PDF не держит запрос бесконечно
+EXTRACT_TIMEOUT_SECONDS = 15  # «тяжёлый» PDF не держит запрос бесконечно
 
 
 class ResumeImportService:
@@ -34,9 +34,15 @@ class ResumeImportService:
 
     async def draft(self, data: bytes, use_ai: bool) -> ProfileDraftOut:
         try:
-            text = await asyncio.wait_for(asyncio.to_thread(extract_text, data), _EXTRACT_TIMEOUT)
+            text = await asyncio.wait_for(
+                asyncio.to_thread(extract_text, data), EXTRACT_TIMEOUT_SECONDS
+            )
         except TimeoutError as exc:
             raise ServiceUnavailableError("файл обрабатывается слишком долго") from exc
+        return await self.draft_from_text(text, use_ai)
+
+    async def draft_from_text(self, text: str, use_ai: bool) -> ProfileDraftOut:
+        """Request-local work after pure extraction; never run this in a detached task."""
         dictionary = await SkillDictionary.load(self.session)
         parsed = rules.parse(text)
         draft = build_resume_draft(parsed, dictionary.find_in_text(text), dictionary)
