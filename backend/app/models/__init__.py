@@ -1,5 +1,6 @@
 """Реестр моделей: импорт здесь регистрирует все таблицы в Base.metadata (нужно Alembic)."""
 
+from app.models.account_experience import AccountOnboarding, AccountPreferences
 from app.models.ai_provider import AiProvider
 from app.models.application import Application
 from app.models.assessment import Assessment
@@ -18,6 +19,8 @@ from app.models.user import RefreshToken, SectionView, User
 from app.models.vacancy import Vacancy, VacancyComplaint, vacancy_skills
 
 __all__ = [
+    "AccountOnboarding",
+    "AccountPreferences",
     "AiProvider",
     "Application",
     "Assessment",
