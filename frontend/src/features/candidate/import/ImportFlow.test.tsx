@@ -130,7 +130,7 @@ describe("profile autofill", () => {
       ...profile,
       specialization: "backend",
       confirmed_grade: "middle",
-      category_change_at: "2027-01-12T00:00:00Z",
+      category_change_at: new Date(2027, 0, 12, 12).toISOString(),
     } as typeof profile);
     const file = new File(["%PDF-1.4"], "cv.pdf", { type: "application/pdf" });
     await userEvent.upload(screen.getByLabelText("Файл резюме"), file);

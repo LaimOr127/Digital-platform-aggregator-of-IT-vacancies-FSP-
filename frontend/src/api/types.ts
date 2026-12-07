@@ -5,6 +5,12 @@ type Schemas = components["schemas"];
 
 export type Me = Schemas["MeOut"];
 export type UserRole = Schemas["UserRole"];
+export type AccountPreferences = Schemas["PreferencesOut"];
+export type PreferencesPatch = Schemas["PreferencesPatch"];
+export type PreferencesInitializePatch = Schemas["PreferencesInitializePatch"];
+export type OnboardingProgress = Schemas["OnboardingOut"];
+export type OnboardingPatch = Schemas["OnboardingPatch"];
+export type OnboardingStep = Schemas["OnboardingStep"];
 export type TokenOut = Schemas["TokenOut"];
 export type CandidateRegisterIn = Schemas["CandidateRegisterIn"];
 export type EmployerRegisterIn = Schemas["EmployerRegisterIn"];

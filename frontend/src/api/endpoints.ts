@@ -2,6 +2,7 @@
 import { api } from "./client";
 import type {
   Accepted,
+  AccountPreferences,
   AdminUser,
   AdminVacancy,
   AiProvider,
@@ -59,9 +60,13 @@ import type {
   OfferContacts,
   OfferCreate,
   OfferStatus,
+  OnboardingPatch,
+  OnboardingProgress,
   Page,
   Passport,
   PassportVerify,
+  PreferencesInitializePatch,
+  PreferencesPatch,
   PreviewQuestion,
   Profile,
   ProfileDraft,
@@ -104,6 +109,14 @@ export const publicApi = {
   skills: () => api<Skill[]>("GET", "/public/skills"),
   dictionaries: () => api<Dictionaries>("GET", "/public/dictionaries"),
   passport: (id: string) => api<PassportVerify>("GET", `/public/passport/${encodeURIComponent(id)}`),
+};
+
+export const accountApi = {
+  preferences: () => api<AccountPreferences>("GET", "/account/preferences"),
+  updatePreferences: (body: PreferencesPatch | PreferencesInitializePatch) =>
+    api<AccountPreferences>("PATCH", "/account/preferences", { body }),
+  onboarding: () => api<OnboardingProgress>("GET", "/account/onboarding"),
+  updateOnboarding: (body: OnboardingPatch) => api<OnboardingProgress>("PATCH", "/account/onboarding", { body }),
 };
 
 export const fspApi = {

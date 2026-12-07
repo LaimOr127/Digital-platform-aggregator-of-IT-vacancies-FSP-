@@ -5,7 +5,7 @@ import { Landing } from "../features/landing/Landing";
 import { FirstSteps } from "../features/onboarding/FirstSteps";
 import { SettingsPage } from "../features/settings/SettingsPage";
 import { formatDateTime, formatSalaryRange, formatYears } from "../lib/format";
-import { renderWithApp } from "../test/render";
+import { json, renderWithApp, serveRoutes } from "../test/render";
 import { browserLocale, LocaleProvider } from "./LocaleProvider";
 
 vi.mock("../auth/AuthProvider", () => ({ useAuth: () => ({ status: "anonymous", user: null }) }));
@@ -14,12 +14,23 @@ afterEach(() => {
   localStorage.clear();
   document.documentElement.lang = "ru";
   vi.restoreAllMocks();
+  vi.unstubAllGlobals();
 });
 
 describe("interface language", () => {
   it("negotiates supported browser languages and falls back to Russian", () => {
     expect(browserLocale(["zh-Hans", "en-GB", "ru"])).toBe("en");
     expect(browserLocale(["zh-Hans"])).toBe("ru");
+  });
+
+  it("can explicitly choose the language already provided by the browser", async () => {
+    vi.spyOn(navigator, "languages", "get").mockReturnValue(["en-GB"]);
+    const user = userEvent.setup();
+    renderWithApp(<LocaleProvider><Landing /></LocaleProvider>);
+    const picker = screen.getByRole("combobox", { name: "Interface language" });
+    expect(picker).toHaveValue("");
+    await user.selectOptions(picker, "en");
+    expect(localStorage.getItem("itmatch.locale")).toBe("en");
   });
 
   it("persists a manual guest choice and updates the landing and both role guides", async () => {
@@ -32,18 +43,25 @@ describe("interface language", () => {
     expect(document.documentElement).toHaveAttribute("lang", "en");
     first.unmount();
 
-    renderWithApp(
+    const settings = renderWithApp(
       <LocaleProvider>
         <SettingsPage />
-        <FirstSteps role="candidate" />
-        <FirstSteps role="employer" />
       </LocaleProvider>,
     );
     expect(screen.getByRole("heading", { name: "Settings" })).toBeVisible();
     expect(screen.getByRole("combobox", { name: "Interface language" })).toHaveValue("en");
-    for (const launch of screen.getAllByRole("button", { name: "Open the guide" })) await user.click(launch);
-    expect(screen.getByRole("heading", { name: "Fill in your profile" })).toBeVisible();
-    expect(screen.getByRole("heading", { name: "Create a job post" })).toBeVisible();
+    settings.unmount();
+    for (const [role, id, title] of [
+      ["candidate", "profile_filled", "Fill in your profile"],
+      ["employer", "vacancy_created", "Create a job post"],
+    ] as const) {
+      serveRoutes({ "/account/onboarding": () => json({ role, status: "active", steps: [{ id, completed: false }] }) });
+      const guide = renderWithApp(<LocaleProvider><FirstSteps role={role} userId={role} /></LocaleProvider>);
+      await user.click(screen.getByRole("button", { name: "Open the guide" }));
+      expect(await screen.findByRole("heading", { name: title })).toBeVisible();
+      guide.unmount();
+    }
+    renderWithApp(<LocaleProvider><SettingsPage /></LocaleProvider>);
     await user.selectOptions(screen.getByRole("combobox", { name: "Interface language" }), "");
     expect(screen.getByRole("heading", { name: "Настройки" })).toBeVisible();
     expect(document.documentElement).toHaveAttribute("lang", "ru");

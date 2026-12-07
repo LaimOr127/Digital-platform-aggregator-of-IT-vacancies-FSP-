@@ -5,6 +5,7 @@ export const en: typeof ru = {
     settings: "Settings",
     language: "Interface language",
     automatic: "Browser language",
+    automaticShort: "Auto",
     languageLocal: "Your language choice is remembered in this browser.",
     close: "Close",
     back: "Back",
@@ -15,6 +16,20 @@ export const en: typeof ru = {
     nav: "Workspace navigation",
     subnav: "Sections in {section}",
     news: ", new activity",
+  },
+  preferences: {
+    title: "Regional preferences",
+    country: "Country",
+    countryHint: "Two-letter code, for example GB. You can leave this blank.",
+    currency: "Account currency",
+    currencyHint: "Three-letter code, for example GBP.",
+    timezone: "Time zone",
+    timezoneHint: "Enter an IANA zone such as Europe/London or UTC.",
+    languageAccount: "Interface language for this account.",
+    save: "Save",
+    saved: "Preferences saved",
+    readFailed: "Could not load or initialize account preferences.",
+    writeFailed: "Could not save account preferences.",
   },
   nav: {
     candidate: "Candidate workspace",
@@ -45,50 +60,65 @@ export const en: typeof ru = {
     done: "Finish the guide",
     skip: "Skip the guide",
     status: "Tip {step} of {total}. {title}. {text}",
-    candidate: [
-      {
+    active: "{done} of {total} complete",
+    complete: "All steps complete",
+    loadFailed: "Could not load your guide.",
+    saveFailed: "Could not update your guide.",
+    confirmed: "Complete",
+    candidate: {
+      profile_filled: {
         title: "Fill in your profile",
         text: "Add your experience and skills manually or upload a résumé. Review the details before saving.",
         action: "Open profile",
       },
-      {
+      vacancies_opened: {
         title: "Find a job opening",
         text: "Filter by specialization or work arrangement. Open a job to review the details.",
         action: "Browse jobs",
       },
-      {
+      application_sent: {
         title: "Apply for a job",
         text: "Open a job that suits you and send your application. You can include a cover letter.",
         action: "Browse jobs",
       },
-      {
+      application_answered: {
         title: "Check for a reply",
         text: "Go to My applications to see the status and the company’s reply.",
         action: "Open my applications",
       },
-    ],
-    employer: [
-      {
+    },
+    employer: {
+      vacancy_created: {
         title: "Create a job post",
         text: "Describe the responsibilities, requirements, and terms. You can edit the draft before publishing.",
         action: "Open job posts",
       },
-      {
+      vacancy_published: {
         title: "Publish the job post",
         text: "Once your company is approved, publish your draft and copy the link to share it.",
         action: "Open job posts",
       },
-      {
+      application_received: {
+        title: "Receive your first application",
+        text: "Share the job link. When a candidate applies, their application appears in your company workspace.",
+        action: "Open applications",
+      },
+      applications_opened: {
         title: "Review applications",
         text: "Select a job post to see its applications and reply to suitable candidates.",
         action: "Open applications",
       },
-      {
+      application_answered: {
+        title: "Respond to an application",
+        text: "Open an application and record your company’s decision. You can share contact details with a suitable candidate.",
+        action: "Open applications",
+      },
+      interview_proposed: {
         title: "Propose an interview",
         text: "Open Interviews and offer the candidate several times to choose from.",
         action: "Open interviews",
       },
-    ],
+    },
   },
   landing: {
     nav: "Main navigation",

@@ -101,7 +101,7 @@ export function AppShell({ children, actions, nav }: { children: ReactNode; acti
       >
         {user && user.role !== "admin" && (
           <div hidden={pathname === settingsPath}>
-            <FirstSteps key={user.id} role={user.role} />
+            <FirstSteps key={user.id} role={user.role} userId={user.id} />
           </div>
         )}
         {children}
