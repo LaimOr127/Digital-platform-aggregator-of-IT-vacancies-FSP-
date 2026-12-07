@@ -6,6 +6,13 @@ from app.models.ai_provider import AiProvider
 from app.models.application import Application
 from app.models.assessment import Assessment
 from app.models.audit import AuditLog
+from app.models.auto_response import (
+    AutoResponseEvent,
+    AutoResponseIntent,
+    AutoResponsePreview,
+    AutoResponseSettings,
+    AutoResponseVacancyFacts,
+)
 from app.models.base import Base
 from app.models.candidate import CandidateProfile, Skill, profile_skills
 from app.models.category import Category, candidate_categories
@@ -50,6 +57,11 @@ __all__ = [
     "Application",
     "Assessment",
     "AuditLog",
+    "AutoResponseEvent",
+    "AutoResponseIntent",
+    "AutoResponsePreview",
+    "AutoResponseSettings",
+    "AutoResponseVacancyFacts",
     "Base",
     "CandidateProfile",
     "Category",
