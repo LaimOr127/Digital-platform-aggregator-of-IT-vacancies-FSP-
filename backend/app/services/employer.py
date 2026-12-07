@@ -77,6 +77,7 @@ class EmployerService:
         vacancy = Vacancy(
             company_id=self.company_id,
             created_by=self.principal.user_id,
+            first_publication_pending=True,
             **data.model_dump(exclude={"skills", "work_format", "work_formats"}),
             work_format=formats[0],
             work_formats=[format.value for format in formats],
@@ -106,13 +107,9 @@ class EmployerService:
         """Публикация (и продление ещё на 14 дней) — только для одобренной компании."""
         vacancy = await self._writable(vacancy_id, for_update=True)
         policy.ensure(self.principal, Action.VACANCY_PUBLISH, vacancy)
-        # Продление и повторная публикация не восстанавливают неизвестного автора.
-        if (
-            vacancy.status == VacancyStatus.DRAFT
-            and vacancy.expires_at is None
-            and vacancy.published_by is None
-        ):
+        if vacancy.first_publication_pending and vacancy.published_by is None:
             vacancy.published_by = self.principal.user_id
+        vacancy.first_publication_pending = False
         vacancy.status = VacancyStatus.ACTIVE
         vacancy.expires_at = datetime.now(UTC) + VACANCY_TTL
         await self.session.commit()

@@ -588,6 +588,7 @@ async def test_vacancy_publisher_round_trip_preserves_vacancies_and_unknown_hist
     async def vacancy_snapshot() -> list[str]:
         async with owner.connect() as connection:
             row = func.to_jsonb(vacancies.table_valued()).op("-")("published_by")
+            row = row.op("-")("first_publication_pending")
             return sorted(await connection.scalars(select(row.cast(String))))
 
     async def published_actors() -> list[uuid.UUID | None]:
@@ -609,6 +610,7 @@ async def test_vacancy_publisher_round_trip_preserves_vacancies_and_unknown_hist
         await _migrate(db, "upgrade", "0026a")
         assert await vacancy_snapshot() == historical
         assert await published_actors() == [None]
+        await _migrate(db, "upgrade", "head")
         tokens = app.state.tokens
         creator = tokens.issue_access(world.employer.user_id, world.employer.role)
         publisher = tokens.issue_access(world.colleague.user_id, world.colleague.role)
@@ -641,6 +643,100 @@ async def test_vacancy_publisher_round_trip_preserves_vacancies_and_unknown_hist
         await _migrate(db, "upgrade", "0026a")
         assert await vacancy_snapshot() == both
         assert await published_actors() == [None, None]
+    finally:
+        await _migrate(db, "upgrade", "head")
+        await owner.dispose()
+
+
+@pytest.mark.skipif(not POSTGRES_URL, reason="requires PostgreSQL migrations")
+async def test_first_publication_pending_round_trip_from_0028(
+    db: Database, client: AsyncClient, app
+):
+    assert POSTGRES_URL is not None
+    owner = create_async_engine(POSTGRES_URL)
+    vacancies = Vacancy.__table__
+
+    async def snapshot() -> list[str]:
+        async with owner.connect() as connection:
+            row = func.to_jsonb(vacancies.table_valued()).op("-")("first_publication_pending")
+            return sorted(await connection.scalars(select(row.cast(String))))
+
+    try:
+        await _migrate(db, "downgrade", "0028")
+        world = await _seed_world(db)
+        confirmed_id = uuid.uuid4()
+        async with owner.begin() as connection:
+            await connection.execute(
+                update(vacancies).values(status=VacancyStatus.ACTIVE, expires_at=None)
+            )
+            for vacancy_id, title, status, actor in (
+                (
+                    confirmed_id,
+                    "Previously attributed",
+                    VacancyStatus.ACTIVE,
+                    world.colleague.user_id,
+                ),
+                (uuid.uuid4(), "Legacy draft", VacancyStatus.DRAFT, None),
+            ):
+                await connection.execute(
+                    insert(vacancies).values(
+                        id=vacancy_id,
+                        title=title,
+                        company_id=world.employer.company_id,
+                        created_by=world.employer.user_id,
+                        published_by=actor,
+                        grade=Grade.MIDDLE,
+                        work_format=WorkFormat.REMOTE,
+                        salary_min=100,
+                        salary_max=200,
+                        status=status,
+                    )
+                )
+        before = await snapshot()
+        assert len(before) == 3
+
+        await _migrate(db, "upgrade", "0029")
+        assert await snapshot() == before
+        async with owner.connect() as connection:
+            legacy_pending = await connection.scalars(select(Vacancy.first_publication_pending))
+            assert list(legacy_pending) == [False, False, False]
+            assert (
+                await connection.scalar(
+                    select(Vacancy.published_by).where(Vacancy.id == confirmed_id)
+                )
+                == world.colleague.user_id
+            )
+
+        token = app.state.tokens.issue_access(world.employer.user_id, world.employer.role)
+        draft_id = uuid.UUID((await create_vacancy(client, token))["id"])
+        with_draft = await snapshot()
+        async with owner.connect() as connection:
+            assert (
+                await connection.scalar(
+                    select(Vacancy.first_publication_pending).where(Vacancy.id == draft_id)
+                )
+                is True
+            )
+
+        await _migrate(db, "downgrade", "0028")
+        assert await snapshot() == with_draft
+        async with owner.connect() as connection:
+            assert (
+                await connection.scalar(
+                    text(
+                        "SELECT count(*) FROM information_schema.columns "
+                        "WHERE table_schema = 'public' AND table_name = 'vacancies' "
+                        "AND column_name = 'first_publication_pending'"
+                    )
+                )
+                == 0
+            )
+
+        await _migrate(db, "upgrade", "0029")
+        assert await snapshot() == with_draft
+        async with owner.connect() as connection:
+            pending = await connection.scalars(select(Vacancy.first_publication_pending))
+            assert list(pending) == [False, False, False, False]
     finally:
         await _migrate(db, "upgrade", "head")
         await owner.dispose()

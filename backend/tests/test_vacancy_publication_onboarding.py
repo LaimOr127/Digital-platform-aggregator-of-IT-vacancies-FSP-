@@ -8,8 +8,8 @@ from sqlalchemy.orm import Session
 
 from app.db.session import SYSTEM_ROLE, Database, set_rls_context
 from app.models import CompanyMember, EmployerCompany, User, Vacancy
-from app.models.enums import CompanyStatus, MemberRole, UserRole, VacancyStatus
-from tests.helpers import bearer, create_vacancy
+from app.models.enums import CompanyStatus, Grade, MemberRole, UserRole, VacancyStatus, WorkFormat
+from tests.helpers import bearer, create_admin, create_vacancy
 
 _ONBOARDING = "/api/v1/account/onboarding"
 _VACANCIES = "/api/v1/employer/vacancies"
@@ -58,6 +58,83 @@ async def _steps(client: AsyncClient, actor: Actor) -> set[str]:
     response = await client.get(_ONBOARDING, headers=bearer(actor.token))
     assert response.status_code == 200, response.text
     return {step["id"] for step in response.json()["steps"] if step["completed"]}
+
+
+async def test_closed_new_draft_credits_its_first_publisher(
+    client: AsyncClient, actors: dict[str, Actor]
+):
+    owner, publisher, renewer = (actors[key] for key in ("owner", "publisher", "renewer"))
+    draft = await create_vacancy(client, owner.token)
+    path = f"{_VACANCIES}/{draft['id']}"
+    assert draft["status"] == "draft"
+
+    closed = await client.post(f"{path}/close", headers=bearer(owner.token))
+    assert closed.status_code == 200, closed.text
+    assert closed.json()["status"] == "closed"
+    assert closed.json()["expires_at"] is None
+    assert await _steps(client, publisher) == set()
+
+    published = await client.post(f"{path}/publish", headers=bearer(publisher.token))
+    assert published.status_code == 200, published.text
+    assert published.json()["status"] == "active"
+    assert published.json()["expires_at"] is not None
+    assert "first_publication_pending" not in published.json()
+    assert await _steps(client, owner) == {"vacancy_created"}
+    assert await _steps(client, publisher) == {"vacancy_published"}
+
+    renewed = await client.post(f"{path}/publish", headers=bearer(renewer.token))
+    assert renewed.status_code == 200, renewed.text
+    assert await _steps(client, publisher) == {"vacancy_published"}
+    assert await _steps(client, renewer) == set()
+
+
+async def test_legacy_active_vacancy_keeps_unknown_publisher_after_moderation(
+    client: AsyncClient, db: Database, actors: dict[str, Actor], app
+):
+    owner, publisher = actors["owner"], actors["publisher"]
+    async with db.sessionmaker() as session:
+        await set_rls_context(session, None, SYSTEM_ROLE)
+        vacancy_id = uuid.uuid4()
+        session.add(
+            Vacancy(
+                id=vacancy_id,
+                company_id=owner.company_id,
+                created_by=owner.user_id,
+                title="Synthetic historical active vacancy",
+                grade=Grade.MIDDLE,
+                work_format=WorkFormat.REMOTE,
+                salary_min=100,
+                salary_max=200,
+                status=VacancyStatus.ACTIVE,
+            )
+        )
+        await session.commit()
+
+    admin = await create_admin(db, app)
+    for action, status in (("block", "blocked"), ("unblock", "draft")):
+        moderated = await client.post(
+            f"/api/v1/admin/vacancies/{vacancy_id}/moderation",
+            headers=bearer(admin),
+            json={"action": action, "reason": "Synthetic review"},
+        )
+        assert moderated.status_code == 200, moderated.text
+        assert moderated.json()["status"] == status
+        assert moderated.json()["expires_at"] is None
+
+    published = await client.post(
+        f"{_VACANCIES}/{vacancy_id}/publish", headers=bearer(publisher.token)
+    )
+    assert published.status_code == 200, published.text
+    assert published.json()["status"] == "active"
+    assert published.json()["expires_at"] is not None
+    assert await _steps(client, owner) == {"vacancy_created"}
+    assert await _steps(client, publisher) == set()
+    async with db.sessionmaker() as session:
+        await set_rls_context(session, owner.user_id, UserRole.EMPLOYER)
+        legacy = await session.get(Vacancy, vacancy_id)
+        assert legacy is not None
+        assert legacy.published_by is None
+        assert legacy.first_publication_pending is False
 
 
 async def test_first_publisher_keeps_credit_across_renewals_and_actor_deletion(
@@ -138,6 +215,8 @@ async def test_publication_and_actor_roll_back_together(
         for row in session.dirty:
             if isinstance(row, Vacancy) and row.id == vacancy_id:
                 assert (row.status, row.published_by) == (VacancyStatus.ACTIVE, publisher.user_id)
+                assert row.expires_at is not None
+                assert row.first_publication_pending is False
                 raise RuntimeError("synthetic post-flush failure")
 
     session_class = db.sessionmaker.class_.sync_session_class
