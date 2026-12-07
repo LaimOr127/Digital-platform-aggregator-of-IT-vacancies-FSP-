@@ -17,6 +17,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.crypto import FieldCipher
 from app.core.errors import AppError, ConflictError, ForbiddenError, NotFoundError
 from app.core.timeutil import as_aware
+from app.db.identity_scope import identity_scope
 from app.models import (
     CandidateProfile,
     ProfileImportAttempt,
@@ -322,24 +323,30 @@ class ProviderGrantService:
         return row.revoked_at is None and (
             row.source_code in LOCAL_KINDS
             if row.identity_id is None
-            else await self._owns_identity(row.user_id, row.source_code, row.identity_id)
+            else await self._owns_identity(
+                row.user_id, row.source_code, row.identity_id, grant_id=row.id
+            )
         )
 
     async def _owns_identity(
-        self, actor_id: uuid.UUID, source_code: str, identity_id: uuid.UUID
+        self,
+        actor_id: uuid.UUID,
+        source_code: str,
+        identity_id: uuid.UUID,
+        *,
+        grant_id: uuid.UUID | None = None,
     ) -> bool:
         from app.models.account_identity import ExternalIdentity
 
-        return (
-            await self.session.scalar(
-                select(ExternalIdentity.id).where(
-                    ExternalIdentity.id == identity_id,
-                    ExternalIdentity.user_id == actor_id,
-                    ExternalIdentity.provider == source_code,
-                )
-            )
-            is not None
+        statement = select(ExternalIdentity.id).where(
+            ExternalIdentity.id == identity_id,
+            ExternalIdentity.user_id == actor_id,
+            ExternalIdentity.provider == source_code,
         )
+        if grant_id is None:
+            return await self.session.scalar(statement) is not None
+        async with identity_scope(self.session, grant_id=str(grant_id)):
+            return await self.session.scalar(statement) is not None
 
     async def _revoke(self, row: ProviderGrant) -> None:
         if row.revoked_at is None:

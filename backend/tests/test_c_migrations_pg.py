@@ -107,8 +107,9 @@ async def test_c_migrations_existing_profile_round_trip():
             engine, "SELECT * FROM profile_skills WHERE profile_id = :profile", **data
         )
         assert len(skills_before) == 1
-        assert alembic("heads") == "0031 (head)"
-        for revision in ("0029", "0030", "0031"):
+        heads = alembic("heads").splitlines()
+        assert len(heads) == 1 and heads[0].endswith(" (head)")
+        for revision in ("0029", "0030", "0031", "0032"):
             alembic("upgrade", revision)
             assert await sql(engine, "SELECT version_num FROM alembic_version") == [(revision,)]
         projected = """
@@ -139,6 +140,38 @@ async def test_c_migrations_existing_profile_round_trip():
         """,
             **data,
         )
+        await sql(
+            engine,
+            """
+            INSERT INTO oauth_intents (
+                id, actor_id, provider, issuer, purpose, browser_hash, state_hash,
+                next_path, transaction_enc, expires_at
+            ) VALUES (
+                :anon, :actor, 'synthetic', 'https://issuer.example.test', 'link',
+                'synthetic-browser-hash', 'synthetic-state-hash',
+                '/vacancies/123', 'synthetic-encrypted-transaction', now() + interval '5 minutes'
+            )
+        """,
+            **data,
+        )
+        identity_before = await sql(engine, "SELECT to_jsonb(i) FROM external_identities i")
+        intent_before = await sql(engine, "SELECT to_jsonb(i) FROM oauth_intents i")
+        rls = """
+            SELECT relname, relrowsecurity FROM pg_class
+            WHERE relname IN ('external_identities', 'oauth_intents') ORDER BY relname
+        """
+        for target, enabled in (("0033", True), ("0032", False), ("0033", True)):
+            alembic("upgrade" if enabled else "downgrade", target)
+            assert await sql(engine, "SELECT version_num FROM alembic_version") == [(target,)]
+            assert await sql(engine, rls) == [
+                ("external_identities", enabled),
+                ("oauth_intents", enabled),
+            ]
+            assert (
+                await sql(engine, "SELECT to_jsonb(i) FROM external_identities i")
+                == identity_before
+            )
+            assert await sql(engine, "SELECT to_jsonb(i) FROM oauth_intents i") == intent_before
         await sql(engine, "UPDATE candidate_profiles SET version = 9 WHERE id = :profile", **data)
         alembic("downgrade", "0029")
         assert await sql(engine, "SELECT version_num FROM alembic_version") == [("0029",)]
@@ -154,8 +187,8 @@ async def test_c_migrations_existing_profile_round_trip():
             )
             == profile_before
         )
-        alembic("upgrade", "head")
-        assert await sql(engine, "SELECT version_num FROM alembic_version") == [("0031",)]
+        alembic("upgrade", "0033")
+        assert await sql(engine, "SELECT version_num FROM alembic_version") == [("0033",)]
         assert await sql(engine, projected, **data) == profile_before
         assert (
             await sql(engine, "SELECT to_jsonb(u) FROM users u WHERE u.id = :actor", **data)

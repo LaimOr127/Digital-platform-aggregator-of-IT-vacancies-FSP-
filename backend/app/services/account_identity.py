@@ -11,7 +11,8 @@ from urllib.parse import unquote, urlsplit
 
 from argon2 import extract_parameters
 from sqlalchemy import select
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy.dialects.postgresql import insert as insert_pg
+from sqlalchemy.dialects.sqlite import insert as insert_sqlite
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.crypto import FieldCipher
@@ -25,6 +26,7 @@ from app.core.errors import (
 )
 from app.core.security import TokenService, hash_token, verify_password_async
 from app.core.timeutil import as_aware
+from app.db.identity_scope import identity_scope
 from app.models import ExternalIdentity, OAuthIntent, User
 from app.models.enums import UserRole
 from app.repositories.audit import AuditRepository
@@ -208,8 +210,9 @@ class AccountIdentityService:
         intent.transaction_enc = self.cipher.encrypt(
             json.dumps(transaction, allow_nan=False), self._context(intent.id)
         )
-        self.session.add(intent)
-        await self.session.flush()
+        async with self._intent_scope(intent.id, binding.browser_binding):
+            self.session.add(intent)
+            await self.session.flush()
         return intent.id
 
     async def consume_intent(
@@ -222,19 +225,20 @@ class AccountIdentityService:
         state: str,
     ) -> OAuthIntentInput:
         """Consume before transport I/O. Commit even if the provider later rejects the callback."""
-        intent = await self._intent(intent_id, actor_id, browser_binding, purpose)
-        if (
-            intent.consumed_at is not None
-            or not hmac.compare_digest(intent.state_hash, hash_token(state))
-            or intent.transaction_enc is None
-        ):
-            raise InvalidIdentityIntent()
-        transaction = self.cipher.decrypt(intent.transaction_enc, self._context(intent.id))
-        completion_token = secrets.token_urlsafe(32)
-        intent.completion_hash = hash_token(completion_token)
-        intent.consumed_at = datetime.now(UTC)
-        intent.transaction_enc = None
-        await self.session.flush()
+        async with self._intent_scope(intent_id, browser_binding):
+            intent = await self._intent(intent_id, actor_id, browser_binding, purpose)
+            if (
+                intent.consumed_at is not None
+                or not hmac.compare_digest(intent.state_hash, hash_token(state))
+                or intent.transaction_enc is None
+            ):
+                raise InvalidIdentityIntent()
+            transaction = self.cipher.decrypt(intent.transaction_enc, self._context(intent.id))
+            completion_token = secrets.token_urlsafe(32)
+            intent.completion_hash = hash_token(completion_token)
+            intent.consumed_at = datetime.now(UTC)
+            intent.transaction_enc = None
+            await self.session.flush()
         return OAuthIntentInput(
             json.loads(transaction),
             completion_token,
@@ -252,11 +256,11 @@ class AccountIdentityService:
         claims: VerifiedIdentityClaims,
     ) -> IdentityLoginResult:
         intent = await self._complete_intent(intent_id, binding, completion_token, claims, "login")
-        identity = await self._lookup(claims)
+        identity = await self._verified_lookup(claims)
         if identity is None or identity.provider != binding.provider:
             raise IdentityNotFound()
         user = await self._user(identity.user_id)
-        linked = await self._lookup(claims)
+        linked = await self._verified_lookup(claims)
         if linked is None or linked.id != identity.id:
             raise IdentityNotFound()
         await self.audit.record("identity.login", user.id, "external_identity", linked.id)
@@ -277,24 +281,25 @@ class AccountIdentityService:
             raise OwnershipRequired()
         identity = await self._lookup(claims)
         if identity is None:
-            try:
-                async with self.session.begin_nested():
-                    identity = ExternalIdentity(
-                        user_id=user.id,
-                        provider=binding.provider,
-                        issuer=claims.issuer,
-                        subject=claims.subject,
-                    )
-                    self.session.add(identity)
-                    await self.session.flush()
-            except IntegrityError:
-                identity = await self._lookup(claims)
-                if identity is None:
-                    raise
-            else:
-                await self.audit.record(
-                    "identity.linked", user.id, "external_identity", identity.id
+            insert = (
+                insert_pg if self.session.get_bind().dialect.name == "postgresql" else insert_sqlite
+            )
+            inserted_id = await self.session.scalar(
+                insert(ExternalIdentity)
+                .values(
+                    user_id=user.id,
+                    provider=binding.provider,
+                    issuer=claims.issuer,
+                    subject=claims.subject,
                 )
+                .on_conflict_do_nothing(index_elements=["issuer", "subject"])
+                .returning(ExternalIdentity.id)
+            )
+            if inserted_id is None:
+                raise IdentityConflict()
+            await self.audit.record("identity.linked", user.id, "external_identity", inserted_id)
+            await self.session.flush()
+            return inserted_id
         if identity.user_id != user.id or identity.provider != binding.provider:
             raise IdentityConflict()
         await self.session.flush()
@@ -364,6 +369,17 @@ class AccountIdentityService:
             .execution_options(populate_existing=True)
         )
 
+    async def _verified_lookup(self, claims: VerifiedIdentityClaims) -> ExternalIdentity | None:
+        async with identity_scope(self.session, issuer=claims.issuer, subject=claims.subject):
+            return await self._lookup(claims)
+
+    def _intent_scope(self, intent_id: uuid.UUID, browser_binding: str):
+        return identity_scope(
+            self.session,
+            intent_id=str(intent_id),
+            browser_hash=hash_token(browser_binding),
+        )
+
     async def _intent(
         self,
         intent_id: uuid.UUID,
@@ -405,23 +421,25 @@ class AccountIdentityService:
             or not re.fullmatch(r"[!-~]{1,255}", claims.subject)
         ):
             raise InvalidIdentityIntent()
-        intent = await self._intent(
-            intent_id,
-            binding.actor_id,
-            binding.browser_binding,
-            binding.purpose,
-            provider=binding.provider,
-        )
-        if (
-            intent.consumed_at is None
-            or intent.completed_at is not None
-            or intent.completion_hash is None
-            or not hmac.compare_digest(intent.completion_hash, hash_token(token))
-            or intent.issuer != claims.issuer
-        ):
-            raise InvalidIdentityIntent()
-        intent.completed_at = datetime.now(UTC)
-        intent.completion_hash = None
+        async with self._intent_scope(intent_id, binding.browser_binding):
+            intent = await self._intent(
+                intent_id,
+                binding.actor_id,
+                binding.browser_binding,
+                binding.purpose,
+                provider=binding.provider,
+            )
+            if (
+                intent.consumed_at is None
+                or intent.completed_at is not None
+                or intent.completion_hash is None
+                or not hmac.compare_digest(intent.completion_hash, hash_token(token))
+                or intent.issuer != claims.issuer
+            ):
+                raise InvalidIdentityIntent()
+            intent.completed_at = datetime.now(UTC)
+            intent.completion_hash = None
+            await self.session.flush()
         return intent
 
     @staticmethod
