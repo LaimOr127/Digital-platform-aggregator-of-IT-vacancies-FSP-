@@ -66,8 +66,9 @@ styles.css    дизайн-токены (цвета) — единственно�
 
 ## Дизайн
 
-- Светлая палитра, тёмно-зелёный акцент, собственный знак IT Match, основной шрифт Inter.
-  Токены в `styles.css` (`--bg`, `--surface`, `--accent` …), Tailwind 4 читает их через
+- Тёмная палитра исходной версии, синий акцент, знак в шапке, JetBrains Mono для заголовков и
+  элементов управления, Inter для текста и TDAText для названия. Токены в `styles.css` (`--bg`,
+  `--surface`, `--accent` …), Tailwind 4 читает их через
   `@theme inline` (`bg-surface`, `text-muted`, `border-line`) — цвета меняются в одном месте.
 - Windows и Chrome/Edge: тонкие тёмные полосы прокрутки без стрелок (`scrollbar-width`,
   `scrollbar-color`), раскрытый `<select>` в стиле сайта (`appearance: base-select`, Safari и Firefox

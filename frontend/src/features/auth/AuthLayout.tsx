@@ -31,7 +31,8 @@ export function AuthLayout({ title, subtitle, children, audience = "candidate" }
   const pitch = PITCH[audience];
   return (
     <div className="grid min-h-dvh lg:grid-cols-2">
-      <aside className="auth-aside hidden flex-col justify-between p-10 lg:flex">
+      <aside className="relative hidden flex-col justify-between overflow-hidden border-r border-line bg-surface p-10 lg:flex">
+        <div aria-hidden className="pointer-events-none absolute -bottom-40 -left-20 size-[32rem] rounded-full bg-accent/10 blur-3xl" />
         <Logo />
         <div className="relative">
           <h2 className="text-3xl font-semibold leading-tight tracking-tight">
@@ -41,8 +42,8 @@ export function AuthLayout({ title, subtitle, children, audience = "candidate" }
           </h2>
           <ul className="mt-8 flex flex-col gap-4">
             {pitch.points.map(({ icon: Icon, text }) => (
-              <li key={text} className="flex items-center gap-3">
-                <Icon className="size-5 shrink-0" aria-hidden />
+              <li key={text} className="flex items-center gap-3 text-muted">
+                <Icon className="size-5 shrink-0 text-accent" aria-hidden />
                 {text}
               </li>
             ))}

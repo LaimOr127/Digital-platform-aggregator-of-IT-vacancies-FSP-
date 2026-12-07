@@ -2,25 +2,36 @@
 @import "@fontsource-variable/inter";
 @import "@fontsource-variable/jetbrains-mono";
 
+/* Акцентный шрифт брендбука ФСП (SIL OFL 1.1, assets/fonts/TDAText-OFL.txt): только логотип и
+   крупные акценты — пиксельный шрифт плохо читается в мелком тексте. */
+@font-face {
+  font-family: "TDAText";
+  src: url("./assets/fonts/TDAText.ttf") format("truetype");
+  font-display: swap;
+}
+
+/* Дизайн-токены по брендбуку ФСП: единственное место, где заданы цвета.
+   Фон и градации серого — #1B1C21 (Black), #2D2E37 (Gray/bright), #3A3C46 (Gray/middle),
+   #9B9C9E (Gray/lighte_2), #EDEDED (White). Акцент главный — синий #402FFF, акцент логотипа —
+   красный #EC1D35. Мелкий текст акцентных цветов на тёмном фоне не проходит контраст 4.5:1,
+   поэтому для него — осветлённые оттенки тех же цветов (#A49DFF, #FF6B7A). */
 :root {
-  color-scheme: light;
-  --bg: #f3f1ea;
-  --surface: #fffefa;
-  --surface-2: #eaece2;
-  --border: #c7cbbf;
-  --text: #172a24;
-  --muted: #485b50;
-  --accent: #285949;
-  --accent-strong: #193e32;
-  --accent-text: #245344;
+  color-scheme: dark;
+  --bg: #1b1c21;
+  --surface: #2d2e37;
+  --surface-2: #3a3c46;
+  --border: #3a3c46;
+  --text: #ededed;
+  --muted: #9b9c9e;
+  --accent: #402fff;
+  --accent-strong: #2f20e0;
+  --accent-text: #a49dff;
   --on-accent: #ffffff;
-  --brand-red: #983e26;
-  --success: #226347;
-  --warn: #78501c;
-  --danger: #a73234;
-  --info: #31599a;
-  --pine: #172f29;
-  --orange: #f49d77;
+  --brand-red: #ec1d35;
+  --success: #3ddc97;
+  --warn: #f5c044;
+  --danger: #ff6b7a;
+  --info: #a49dff;
 }
 
 @theme inline {
@@ -39,9 +50,8 @@
   --color-danger: var(--danger);
   --color-info: var(--info);
   --font-sans: "Inter Variable", ui-sans-serif, system-ui, sans-serif;
-  --font-display: "Inter Variable", ui-sans-serif, system-ui, sans-serif;
-  --font-mono: "JetBrains Mono Variable", ui-monospace, monospace;
-  --font-accent: "Inter Variable", ui-sans-serif, system-ui, sans-serif;
+  --font-display: "JetBrains Mono Variable", ui-monospace, monospace;
+  --font-accent: "TDAText", "JetBrains Mono Variable", ui-monospace, monospace;
 }
 
 html,
@@ -57,6 +67,8 @@ body:has(dialog[open]) {
   overflow: hidden;
 }
 
+/* Основной шрифт брендбука — JetBrains Mono: заголовки, кнопки, навигация, подписи полей.
+   Длинные тексты, таблицы и поля ввода — Inter (моноширинный в абзацах читается хуже). */
 h1,
 h2,
 h3,
@@ -67,6 +79,7 @@ label,
   font-family: var(--font-display);
 }
 
+/* мелкий акцентный текст — осветлённый синий: синий #402FFF на тёмном фоне не читается */
 .text-accent {
   color: var(--accent-text);
 }
@@ -84,283 +97,7 @@ label,
    скрыты. Тонкие тёмные полосы без стрелок — одинаково на обеих системах. */
 * {
   scrollbar-width: thin;
-  scrollbar-color: var(--border) transparent;
-}
-
-.wordmark {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.65rem;
-  flex: none;
-  white-space: nowrap;
-  font-size: 1.25rem;
-  font-weight: 750;
-  letter-spacing: -0.05em;
-}
-
-.wordmark-symbol {
-  display: flex;
-  width: 2rem;
-  height: 2rem;
-  align-items: center;
-  justify-content: center;
-  gap: 0.18rem;
-  border-radius: 0.45rem;
-  background: var(--pine);
-}
-
-.wordmark-symbol span {
-  width: 0.36rem;
-  height: 0.63rem;
-  border-radius: 1px;
-  background: #fffefa;
-  transform: skewY(-26deg);
-}
-
-.wordmark-symbol span + span {
-  height: 1.03rem;
-  background: var(--orange);
-}
-
-.landing-wrap {
-  width: min(100% - 2.5rem, 76rem);
-  margin-inline: auto;
-}
-
-.landing-header,
-.landing-header nav,
-.landing-actions,
-.landing-footer {
-  display: flex;
-  align-items: center;
-  gap: clamp(0.75rem, 2vw, 1.75rem);
-}
-
-.landing-header {
-  min-height: 4.8rem;
-  justify-content: space-between;
-  border-bottom: 1px solid var(--border);
-}
-
-.landing-header .landing-nav-extra,
-.landing-text-link {
-  font-size: 0.98rem;
-  font-weight: 600;
-}
-
-.landing-text-link {
-  text-decoration: underline;
-  text-underline-offset: 0.24em;
-}
-
-.landing-hero {
-  display: grid;
-  grid-template-columns: 1.25fr 1fr;
-  align-items: center;
-  gap: clamp(2rem, 6vw, 6rem);
-  padding-block: clamp(3rem, 8vw, 7rem);
-}
-
-.landing-audience {
-  margin-bottom: 1.4rem;
-  color: var(--muted);
-  font-weight: 650;
-  font-size: 0.94rem;
-}
-
-.landing-hero h1 {
-  max-width: 11ch;
-  font-size: clamp(2.65rem, 6vw, 5.5rem);
-  font-weight: 750;
-  line-height: 0.99;
-  letter-spacing: -0.055em;
-  overflow-wrap: break-word;
-}
-
-.landing-description {
-  max-width: 35ch;
-  margin-block: 1.65rem 1.85rem;
-  color: var(--muted);
-  font-size: clamp(1.04rem, 2vw, 1.24rem);
-  line-height: 1.55;
-}
-
-.landing-actions {
-  flex-wrap: wrap;
-}
-
-.landing-workflow,
-.auth-aside {
-  background: var(--pine);
-  color: #faf8ef;
-}
-
-.auth-aside .wordmark-symbol {
-  outline: 1px solid #8ba298;
-}
-
-.auth-aside .wordmark:focus-visible {
-  outline-color: var(--orange);
-}
-
-.auth-aside li svg {
-  color: var(--orange);
-}
-
-.landing-workflow {
-  min-width: 0;
-  margin: 0;
-  padding: clamp(1.15rem, 3vw, 2.35rem);
-  border-left: 0.45rem solid var(--orange);
-  border-radius: 0.65rem;
-}
-
-.landing-workflow figcaption {
-  margin-bottom: 1.5rem;
-  font-size: 1.25rem;
-  font-weight: 650;
-}
-
-.landing-workflow ol {
-  display: grid;
-  gap: 0.65rem;
-  padding: 0;
-}
-
-.landing-workflow li {
-  display: flex;
-  align-items: center;
-  gap: 0.9rem;
-  min-width: 0;
-  min-height: 4.35rem;
-  padding: 0.68rem;
-  border: 1px solid #547568;
-  border-radius: 0.5rem;
-  background: #254238;
-}
-
-.landing-workflow-icon {
-  display: grid;
-  flex: none;
-  width: 2.7rem;
-  height: 2.7rem;
-  place-items: center;
-  border-radius: 0.33rem;
-  color: #172a24;
-  background: var(--orange);
-}
-
-.landing-workflow li div span,
-.landing-workflow li strong {
-  display: block;
-  line-height: 1.35;
-}
-
-.landing-workflow li div span {
-  margin-bottom: 0.2rem;
-  color: #c9dfd4;
-  font-size: 0.8rem;
-}
-
-.landing-steps {
-  border-top: 1px solid var(--border);
-  padding-block: 2.1rem 3.5rem;
-}
-
-.landing-steps h2,
-.landing-pilot h2 {
-  font-size: clamp(1.65rem, 3.5vw, 2.55rem);
-  font-weight: 720;
-  line-height: 1.1;
-  letter-spacing: -0.05em;
-}
-
-.landing-steps ol {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 1.8rem;
-  margin-top: 1.75rem;
-}
-
-.landing-steps li {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr);
-  align-content: start;
-  gap: 0.4rem 0.65rem;
-}
-
-.landing-step-number {
-  align-self: start;
-  padding-inline: 0.31rem;
-  border-radius: 0.2rem;
-  background: var(--orange);
-  font: 600 0.85rem/1.5 var(--font-mono);
-}
-
-.landing-steps li h3 {
-  font-weight: 680;
-}
-
-.landing-steps li p {
-  grid-column: 2;
-  color: var(--muted);
-  line-height: 1.55;
-}
-
-.landing-pilot-panel {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 1.25rem;
-  padding: clamp(1.15rem, 4vw, 3rem);
-  border: 1px solid var(--border);
-  border-radius: 0.65rem;
-  background: var(--surface-2);
-}
-
-.landing-pilot-panel p {
-  max-width: 54ch;
-  margin-top: 0.7rem;
-  color: var(--muted);
-}
-
-.landing-footer {
-  flex-wrap: wrap;
-  margin-top: 3.25rem;
-  border-top: 1px solid var(--border);
-  padding-block: 1.4rem;
-  color: var(--muted);
-  font-size: 0.88rem;
-}
-
-[id] {
-  scroll-margin-block-start: 1rem;
-}
-
-@media (max-width: 47.99rem) {
-  .landing-hero,
-  .landing-steps ol {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
-  .landing-hero h1 {
-    max-width: 13ch;
-  }
-
-  .landing-header .landing-nav-extra {
-    display: none;
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  *,
-  *::before,
-  *::after {
-    animation-duration: 0.01ms !important;
-    transition-duration: 0.01ms !important;
-    scroll-behavior: auto !important;
-  }
+  scrollbar-color: var(--surface-2) transparent;
 }
 
 /* Chrome и Edge (на Windows — белый системный список) рисуют раскрытый <select> средствами
