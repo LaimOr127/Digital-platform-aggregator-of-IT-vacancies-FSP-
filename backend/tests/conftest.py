@@ -7,6 +7,7 @@
 
 import os
 import secrets
+from importlib.util import find_spec
 
 os.environ.setdefault("APP_ENV", "test")
 os.environ.setdefault("JWT_SECRET", secrets.token_hex(32))
@@ -26,6 +27,20 @@ from tests import dbsetup
 from tests.fake_fsp import FakeFspClient
 
 POSTGRES_URL = os.environ.get("TEST_POSTGRES_URL", "")
+
+
+@pytest.fixture(autouse=True)
+def recipient_preferences_stub(monkeypatch):
+    """Isolated adapters branch: replace the not-yet-integrated account reader in tests only.
+
+    On the combined branch the real account service and its database contract are exercised.
+    """
+    if find_spec("app.services.account_experience") is None:
+
+        async def read_preferences(session, recipient_ids):
+            return {}
+
+        monkeypatch.setattr("app.services.outbox.read_recipient_preferences", read_preferences)
 
 
 class FakeDatabase:

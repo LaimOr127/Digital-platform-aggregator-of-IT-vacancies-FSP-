@@ -9,15 +9,23 @@ from datetime import datetime
 from typing import Any
 from zoneinfo import ZoneInfo
 
+from app.integrations.localization import resolve_delivery_preferences
+
 Payload = dict[str, Any]
 Renderer = Callable[[Payload, str], tuple[str, str]]
 
 _SIGNATURE = "\n\n— IT Match"
-_MSK = ZoneInfo("Europe/Moscow")
 
 
-def _when(iso: str) -> str:
-    return datetime.fromisoformat(iso).astimezone(_MSK).strftime("%d.%m.%Y %H:%M МСК")
+def _when(iso: str, timezone: str, locale: str = "ru") -> str:
+    moment = datetime.fromisoformat(iso)
+    if moment.tzinfo is None:
+        raise ValueError("Interview time requires a UTC offset")
+    local = moment.astimezone(ZoneInfo(timezone))
+    if locale == "ru" and timezone == "Europe/Moscow":
+        return local.strftime("%d.%m.%Y %H:%M МСК")
+    pattern = "%Y-%m-%d %H:%M" if locale == "en" else "%d.%m.%Y %H:%M"
+    return f"{local.strftime(pattern)} {timezone} (UTC{local.strftime('%z')})"
 
 
 def _salary(payload: Payload) -> str:
@@ -82,7 +90,7 @@ def _company_status(payload: Payload, url: str) -> tuple[str, str]:
 
 
 def _interview_invited(payload: Payload, url: str) -> tuple[str, str]:
-    slots = "\n".join(f"• {_when(s)}" for s in payload["slots"])
+    slots = "\n".join(f"• {_when(s, payload['_timezone'])}" for s in payload["slots"])
     return "Приглашение на собеседование", (
         f"Компания «{payload['company']}» приглашает вас на собеседование по вакансии "
         f"«{payload['vacancy']}». Проводит: {payload['interviewer']}.\n\n"
@@ -94,7 +102,7 @@ def _interview_invited(payload: Payload, url: str) -> tuple[str, str]:
 def _interview_scheduled(payload: Payload, url: str) -> tuple[str, str]:
     return "Собеседование назначено", (
         f"Кандидат выбрал время собеседования по вакансии «{payload['vacancy']}»: "
-        f"{_when(payload['when'])}.\n{url}/company/interviews"
+        f"{_when(payload['when'], payload['_timezone'])}.\n{url}/company/interviews"
     )
 
 
@@ -181,6 +189,128 @@ TEMPLATES: dict[str, Renderer] = {
 }
 
 
-def render(kind: str, payload: Payload, public_url: str) -> tuple[str, str]:
-    subject, body = TEMPLATES[kind](payload, public_url.rstrip("/"))
+def _english(kind: str, p: Payload, url: str) -> tuple[str, str]:
+    if kind == "verify_email":
+        vacancy = f"&vacancy={p['vacancy_id']}" if p.get("vacancy_id") else ""
+        return "Verify your email", (
+            "Hello!\n\nTo complete registration, open this link (valid for 24 hours):\n"
+            f"{url}/verify-email#token={p['token']}{vacancy}\n\n"
+            "If you did not register, ignore this email."
+        )
+    if kind == "account_exists":
+        return "Registration attempt", (
+            "Hello!\n\nSomeone tried to register with this address, but the account exists.\n\n"
+            f"Sign in: {url}/login\nForgot your password? {url}/forgot-password\n\n"
+            "If this was not you, no action is needed. Your account access has not changed."
+        )
+    if kind == "password_reset":
+        return "Reset your password", (
+            "Hello!\n\nTo set a new password, open this link (valid for 1 hour):\n"
+            f"{url}/reset-password#token={p['token']}\n\n"
+            "If you did not request this, ignore this email. Your password will stay the same."
+        )
+    if kind == "offer_received":
+        salary = f"{p['salary_min']:,} – {p['salary_max']:,} RUB"
+        return "New offer", (
+            f"{p['company']} offers you the position {p['vacancy']} with a salary of {salary}.\n\n"
+            f"You have 7 days to respond:\n{url}/app/offers"
+        )
+    if kind == "offer_answered":
+        if p["accepted"]:
+            return "Offer accepted", (
+                f"The candidate accepted the offer for {p['vacancy']}. "
+                f"Contact details are in Offers:\n{url}/company/offers"
+            )
+        return "Offer declined", (
+            f"The candidate declined the offer for {p['vacancy']}.\n{url}/company/offers"
+        )
+    if kind == "company_status":
+        if p["status"] == "approved":
+            return "Company approved", (
+                f"{p['company']} passed moderation. Publish vacancies and find candidates.\n"
+                f"{url}/company"
+            )
+        return "Company blocked", (
+            f"{p['company']} was blocked by a moderator. Vacancies are hidden "
+            "and unanswered offers have been withdrawn."
+        )
+    if kind == "interview_invited":
+        slots = "\n".join(f"• {_when(s, p['_timezone'], 'en')}" for s in p["slots"])
+        return "Interview invitation", (
+            f"{p['company']} invites you to an interview for {p['vacancy']}. "
+            f"Interviewer: {p['interviewer']}.\n\nAvailable times:\n{slots}\n\n"
+            f"Choose a time or decline:\n{url}/app/interviews"
+        )
+    if kind == "interview_scheduled":
+        return "Interview scheduled", (
+            f"The candidate selected a time for {p['vacancy']}: "
+            f"{_when(p['when'], p['_timezone'], 'en')}.\n{url}/company/interviews"
+        )
+    if kind == "interview_declined":
+        return "Interview declined", (
+            f"The candidate declined the interview for {p['vacancy']}.\n{url}/company/interviews"
+        )
+    if kind == "interview_cancelled":
+        return "Interview cancelled", (
+            f"{p['company']} cancelled the interview for {p['vacancy']}.\n{url}/app/interviews"
+        )
+    if kind == "interview_result":
+        result = (
+            "You passed the interview. The company may send you an offer."
+            if p["passed"]
+            else "The company is not ready to proceed. Feedback is in your account."
+        )
+        return "Interview results", (
+            f"Interview results for {p['vacancy']} at {p['company']}: {result}\n"
+            f"{url}/app/interviews"
+        )
+    if kind == "invitation_received":
+        salary = f"{p['salary_min']:,} – {p['salary_max']:,} RUB"
+        return "Company invitation", (
+            f"{p['company']} invites you: {p['title']}, salary {salary}.\n\n"
+            "The company will see your name and contacts only if you accept. "
+            f"You have 14 days to respond:\n{url}/app/applications"
+        )
+    if kind == "invitation_answered":
+        if p["accepted"]:
+            return "Invitation accepted", (
+                f"The candidate accepted {p['title']}. Contact details are in Applications:\n"
+                f"{url}/company/applications"
+            )
+        return "Invitation declined", (
+            f"The candidate declined {p['title']}.\n{url}/company/applications"
+        )
+    if kind == "response_received":
+        return "New application", (
+            f"A candidate applied for {p['title']}. View their profile and contacts:\n"
+            f"{url}/company/applications"
+        )
+    if kind == "response_answered":
+        if p["accepted"]:
+            return "Application accepted", (
+                f"{p['company']} responded to your application for {p['title']}. "
+                f"Contact: {p['contact']}\n{url}/app/applications"
+            )
+        return "Application response", (
+            f"{p['company']} is not ready to proceed with {p['title']}.\n{url}/app/applications"
+        )
+    raise KeyError(kind)
+
+
+def render(
+    kind: str,
+    payload: Payload,
+    public_url: str,
+    *,
+    locale: str | None = None,
+    timezone: str | None = "Europe/Moscow",
+) -> tuple[str, str]:
+    preferences = resolve_delivery_preferences(locale, timezone)
+    payload = {**payload, "_timezone": preferences.timezone}
+    url = public_url.rstrip("/")
+    subject, body = (
+        _english(kind, payload, url)
+        if preferences.locale == "en"
+        else TEMPLATES[kind](payload, url)
+    )
     return subject, body + _SIGNATURE
