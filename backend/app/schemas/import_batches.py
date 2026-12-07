@@ -113,7 +113,9 @@ class ImportBatchOut(ImportDTO):
     """Срез текущего профиля и уже полученных вариантов, включая частичный результат."""
 
     batch_id: UUID
-    base_profile_version: Version
+    base_profile_version: Version | None = Field(
+        default=None, description="Версия профиля на момент создания пакета, если она сохранена."
+    )
     profile_version: Version = Field(description="Текущая версия профиля при чтении.")
     batch_version: Version
     items: list[ImportItemOut]
@@ -161,7 +163,6 @@ class ImportApplyIn(ImportDTO):
 class ImportApplyOut(ImportDTO):
     """Квитанция сохранения. Тот же ключ и тело возвращают исходную квитанцию."""
 
-    apply_id: UUID
     batch_id: UUID
     profile_version: Version
     changed_fields: list[ProfileField]

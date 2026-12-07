@@ -12,7 +12,6 @@ from app.api.v1.external_identity import VerifiedLogin, get_account_operations, 
 from app.api.v1.import_batches import get_batch_operations
 from app.core import totp
 from app.core.errors import WrongPasswordError
-from app.main import create_app
 from app.models.enums import UserRole
 from app.schemas.external_identity import (
     ExternalChallengeOut,
@@ -38,8 +37,10 @@ GRANT = BATCH + "/grants"
 REF = "#/components/schemas/"
 
 
-def test_registered_operations_and_errors():
-    doc = create_app().openapi()
+def test_registered_operations_and_errors(make_client):
+    response = make_client().get("/api/openapi.json")
+    assert response.status_code == 200
+    doc = response.json()
     paths = doc["paths"]
     operations = (
         (BATCH + "/capabilities", "get", "getImportBatchCapabilities", 200, "ImportCapabilities"),
@@ -101,6 +102,13 @@ def test_registered_operations_and_errors():
     name = upload["content"]["multipart/form-data"]["schema"]["$ref"].split("/")[-1]
     schemas = doc["components"]["schemas"]
     assert set(schemas[name]["required"]) == {"file", "expected_attempt_id"}
+    batch = schemas["ImportBatchOut"]
+    assert "base_profile_version" not in batch["required"]
+    base = batch["properties"]["base_profile_version"]["anyOf"]
+    assert {variant["type"] for variant in base} == {"string", "null"}
+    receipt = schemas["ImportApplyOut"]
+    receipt_fields = {"batch_id", "profile_version", "changed_fields"}
+    assert set(receipt["required"]) == set(receipt["properties"]) == receipt_fields
     assert set(schemas["ImportApplyIn"]["required"]) == {
         "expected_profile_version",
         "expected_batch_version",
@@ -193,7 +201,7 @@ async def test_scoped_contract_and_unavailable_services(client, app, monkeypatch
     assert (await client.post(GRANT, headers=headers, json={"provider": "hh"})).status_code == 422
 
 
-async def test_selection_boundaries_and_replay_contract(client, app, monkeypatch):
+async def test_selection_boundaries_and_version_conflict(client, app, monkeypatch):
     headers = {**bearer(await register_candidate(client)), "Idempotency-Key": "local-example"}
     item = {"kind": "file", "item_id": str(uuid4())}
     for items in (
@@ -238,18 +246,6 @@ async def test_selection_boundaries_and_replay_contract(client, app, monkeypatch
     res = await client.post(url, json=payload, headers=headers)
     assert res.status_code == 409
     assert res.json()["error"]["current_profile_version"] == "9007199254740994"
-    port.apply.return_value = ImportApplyOut(
-        apply_id=uuid4(),
-        batch_id=batch_id,
-        profile_version="9007199254740995",
-        changed_fields=["contacts.email"],
-    )
-    first, replay = [await client.post(url, json=payload, headers=headers) for _ in range(2)]
-    assert first.status_code == replay.status_code == 200
-    assert first.json() == replay.json()
-    key = port.apply.await_args.args
-    assert key[0] == batch_id and key[1].selections[0].option_id == option_id
-    assert key[2] == headers["Idempotency-Key"]
 
 
 async def test_upload_attempt_and_limit(client, app):
@@ -379,7 +375,7 @@ async def test_candidate_external_session_refresh_and_original_destination(clien
     assert me.json() == user.json()
 
 
-async def test_read_partial_snapshot_and_retry(client, app):
+async def test_partial_batch_retry_read_and_apply_replay(client, app):
     headers = {**bearer(await register_candidate(client)), "Idempotency-Key": "two-files"}
     batch, pdf, docx, fsp, option = (uuid4() for _ in range(5))
     items = [
@@ -420,8 +416,7 @@ async def test_read_partial_snapshot_and_retry(client, app):
     snapshot = ImportBatchOut.model_validate(
         {
             "batch_id": batch,
-            "base_profile_version": "1",
-            "profile_version": "2",
+            "profile_version": "9007199254740994",
             "batch_version": "3",
             "items": items,
             "fields": [
@@ -453,10 +448,6 @@ async def test_read_partial_snapshot_and_retry(client, app):
         headers=headers,
     )
     assert created.status_code == 201
-    read = await client.get(f"{BATCH}/{batch}", headers=headers)
-    assert read.status_code == 200 and created.json() == read.json() == snapshot.model_dump(
-        mode="json"
-    )
     res = await client.post(
         f"{BATCH}/{batch}/items/{fsp}/retry",
         headers=headers,
@@ -465,6 +456,46 @@ async def test_read_partial_snapshot_and_retry(client, app):
     assert res.status_code == 200
     args = port.retry.await_args.args
     assert args[:2] == (batch, fsp) and args[2].expected_attempt_id == items[2]["attempt_id"]
+    read = await client.get(f"{BATCH}/{batch}", headers=headers)
+    assert read.status_code == 200 and created.json() == read.json() == snapshot.model_dump(
+        mode="json"
+    )
+    shown = read.json()
+    assert shown["base_profile_version"] is None
+    field = shown["fields"][0]
+    payload = {
+        "expected_profile_version": shown["profile_version"],
+        "expected_batch_version": shown["batch_version"],
+        "selections": [{"field": field["field"], "option_id": field["variants"][0]["option_id"]}],
+    }
+    apply_url = f"{BATCH}/{batch}/apply"
+    apply_headers = {**headers, "Idempotency-Key": "apply-title"}
+    port.apply.return_value = ImportApplyOut(
+        batch_id=batch, profile_version="9007199254740995", changed_fields=["title"]
+    )
+    first, replay = [
+        await client.post(apply_url, json=payload, headers=apply_headers) for _ in range(2)
+    ]
+    assert first.status_code == replay.status_code == 200
+    expected_receipt = {
+        "batch_id": str(batch),
+        "profile_version": "9007199254740995",
+        "changed_fields": ["title"],
+    }
+    assert first.json() == replay.json() == expected_receipt
+    assert port.apply.await_count == 2
+    for call in port.apply.await_args_list:
+        batch_id, data, key = call.args
+        assert (batch_id, data.model_dump(mode="json"), key) == (batch, payload, "apply-title")
+    port.apply.return_value = ImportConflictOut(
+        error=ImportConflict(code="idempotency_conflict", message="Тело запроса изменилось")
+    )
+    res = await client.post(
+        apply_url,
+        json=payload | {"expected_profile_version": first.json()["profile_version"]},
+        headers=apply_headers,
+    )
+    assert res.status_code == 409 and res.json()["error"]["code"] == "idempotency_conflict"
 
 
 async def test_current_password_is_private_to_authenticated_link_start(client, app, caplog):
