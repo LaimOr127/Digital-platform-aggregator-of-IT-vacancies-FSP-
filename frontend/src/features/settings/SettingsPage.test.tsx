@@ -1,6 +1,7 @@
 import { screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { api } from "../../api/client";
 import type { AccountPreferences, PreferencesInitializePatch, PreferencesPatch } from "../../api/types";
 import { LocaleProvider } from "../../i18n/LocaleProvider";
 import { bodyOf, json, renderWithApp, serveRoutes } from "../../test/render";
@@ -67,6 +68,7 @@ describe("account preferences", () => {
     let preferences: AccountPreferences = { locale: "ru", country: "RU", currency: "RUB", timezone: "Europe/Moscow" };
     let failed = false;
     const calls = serveRoutes({
+      "/health": () => json(null, 204),
       "/account/preferences": (init) => {
         if (init?.method === "PATCH") {
           const body = JSON.parse(String(init.body)) as PreferencesPatch | PreferencesInitializePatch;
@@ -87,10 +89,14 @@ describe("account preferences", () => {
     await user.selectOptions(picker, "en");
     expect(await screen.findByText("Не удалось сохранить настройки аккаунта.")).toBeVisible();
     expect(picker).toHaveValue("ru");
+    await api("GET", "/health");
+    expect(new Headers(calls.mock.lastCall?.[1]?.headers).get("Accept-Language")).toBe("ru");
     await user.click(screen.getByRole("button", { name: "Повторить" }));
     expect(await screen.findByRole("status")).toHaveTextContent("Preferences saved");
     expect(bodyOf(calls, "/account/preferences")).toEqual({ locale: "en" });
     expect(screen.getByRole("textbox", { name: "Country" })).toHaveValue("RU");
     expect(screen.getByRole("textbox", { name: "Account currency" })).toHaveValue("RUB");
+    await api("GET", "/health");
+    expect(new Headers(calls.mock.lastCall?.[1]?.headers).get("Accept-Language")).toBe("en");
   });
 });

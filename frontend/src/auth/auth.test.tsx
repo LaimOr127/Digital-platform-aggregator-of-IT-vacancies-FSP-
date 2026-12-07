@@ -3,8 +3,11 @@ import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router";
+import { api } from "../api/client";
 import { session } from "../api/session";
 import AuthPage from "../features/auth/AuthPage";
+import { LocaleProvider } from "../i18n/LocaleProvider";
+import { renderWithApp } from "../test/render";
 import { AuthProvider, useAuth } from "./AuthProvider";
 import { RequireRole } from "./RequireRole";
 
@@ -66,6 +69,8 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  localStorage.clear();
+  vi.restoreAllMocks();
   vi.unstubAllGlobals();
   document.cookie = "csrf_token=; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/";
 });
@@ -82,6 +87,36 @@ describe("RequireRole + AuthProvider", () => {
     fetchMock.mockResolvedValueOnce(tokens("t")).mockResolvedValueOnce(json(anna));
     renderAt("/app");
     expect(await screen.findByRole("button", { name: "authenticated" })).toBeInTheDocument();
+  });
+
+  it("uses the guest language at startup and after logout, with the account language in between", async () => {
+    vi.spyOn(navigator, "languages", "get").mockReturnValue(["ru-RU"]);
+    localStorage.setItem("itmatch.locale", "en");
+    document.cookie = "csrf_token=c; path=/";
+    const preferences = { locale: "ru", country: "RU", currency: "RUB", timezone: "UTC" };
+    fetchMock.mockResolvedValueOnce(tokens("t"))
+      .mockResolvedValueOnce(json(anna))
+      .mockResolvedValueOnce(json(preferences))
+      .mockResolvedValueOnce(json(preferences))
+      .mockImplementation(async () => new Response(null, { status: 204 }));
+
+    renderWithApp(<AuthProvider><LocaleProvider><Cabinet /></LocaleProvider></AuthProvider>);
+    const signOut = await screen.findByRole("button", { name: "authenticated" });
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(4));
+    expect(fetchMock.mock.calls.map(([url, init]) => [url, new Headers(init.headers).get("Accept-Language")])).toEqual([
+      ["/api/v1/auth/refresh", "en"],
+      ["/api/v1/auth/me", "en"],
+      ["/api/v1/account/preferences", "ru"],
+      ["/api/v1/account/preferences", "ru"],
+    ]);
+
+    await userEvent.click(signOut);
+    await screen.findByRole("button", { name: "anonymous" });
+    expect(fetchMock).toHaveBeenNthCalledWith(5, "/api/v1/auth/logout", expect.objectContaining({
+      credentials: "same-origin", headers: { "Accept-Language": "ru", "X-CSRF-Token": "c" },
+    }));
+    await api("GET", "/health");
+    expect(new Headers(fetchMock.mock.lastCall?.[1].headers).get("Accept-Language")).toBe("en");
   });
 
   it("redirects a user with another role to own portal", async () => {

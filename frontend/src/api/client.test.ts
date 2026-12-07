@@ -21,11 +21,25 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  localStorage.clear();
+  vi.restoreAllMocks();
   vi.unstubAllGlobals();
   document.cookie = "csrf_token=; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/";
 });
 
 describe("api", () => {
+  it.each([
+    [["ru-RU"], "ru"],
+    [["en-US", "ru-RU"], "en"],
+    [["es-US"], "en"],
+    [["fr-FR", "de-GB"], "ru"],
+  ] as const)("resolves %j before the UI mounts", async (languages, locale) => {
+    vi.spyOn(navigator, "languages", "get").mockReturnValue(languages);
+    fetchMock.mockResolvedValueOnce(json(204, undefined));
+    await api("GET", "/health");
+    expect(new Headers(fetchMock.mock.calls[0][1].headers).get("Accept-Language")).toBe(locale);
+  });
+
   it("sends JSON body and bearer token", async () => {
     session.set("abc");
     fetchMock.mockResolvedValueOnce(json(200, { ok: true }));
@@ -33,7 +47,7 @@ describe("api", () => {
     const [url, init] = fetchMock.mock.calls[0];
     expect(url).toBe("/api/v1/candidate/profile");
     expect(init.method).toBe("PATCH");
-    expect(init.headers.Authorization).toBe("Bearer abc");
+    expect(init.headers).toMatchObject({ Authorization: "Bearer abc", "Content-Type": "application/json" });
     expect(JSON.parse(init.body)).toEqual({ city: "Казань" });
   });
 
@@ -62,18 +76,36 @@ describe("api", () => {
   });
 
   it("refreshes once on 401 and retries with the new token", async () => {
+    localStorage.setItem("itmatch.locale", "en");
     session.set("expired");
     fetchMock
       .mockResolvedValueOnce(json(401, { error: { code: "unauthorized", message: "x" } }))
       .mockResolvedValueOnce(token("fresh"))
       .mockResolvedValueOnce(json(200, { id: 1 }));
-    await expect(api("GET", "/auth/me", { cache: "no-store" })).resolves.toEqual({ id: 1 });
+    const body = new FormData();
+    body.append("file", new File(["cv"], "cv.txt"));
+    await expect(api("POST", "/candidate/import/resume", {
+      body,
+      cache: "no-store",
+      headers: { "Idempotency-Key": "unique-key", "X-Trace": "trace", "accept-language": "fr" },
+    })).resolves.toEqual({ id: 1 });
+    const [original, , retry] = fetchMock.mock.calls;
     const [refreshUrl, refreshInit] = fetchMock.mock.calls[1];
     expect(refreshUrl).toBe("/api/v1/auth/refresh");
-    expect(refreshInit.headers["X-CSRF-Token"]).toBe("csrf-123");
-    expect(fetchMock.mock.calls[2][1].headers.Authorization).toBe("Bearer fresh");
-    expect(fetchMock.mock.calls[0][1].cache).toBe("no-store");
-    expect(fetchMock.mock.calls[2][1].cache).toBe("no-store");
+    expect(refreshInit).toMatchObject({
+      credentials: "same-origin", headers: { "X-CSRF-Token": "csrf-123", "Accept-Language": "en" },
+    });
+    expect(retry[0]).toBe(original[0]);
+    for (const [init, token] of [[original[1], "expired"], [retry[1], "fresh"]] as const) {
+      expect(init).toMatchObject({ method: "POST", cache: "no-store", credentials: "same-origin" });
+      expect(init.body).toBe(body);
+      const headers = new Headers(init.headers);
+      expect(headers.get("Authorization")).toBe(`Bearer ${token}`);
+      expect(headers.get("Accept-Language")).toBe("en");
+      expect(headers.get("Idempotency-Key")).toBe("unique-key");
+      expect(headers.get("X-Trace")).toBe("trace");
+      expect(headers.has("Content-Type")).toBe(false);
+    }
     expect(session.get()).toBe("fresh");
   });
 

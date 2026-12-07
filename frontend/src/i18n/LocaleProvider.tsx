@@ -1,42 +1,13 @@
-import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useLayoutEffect, useState, type ReactNode } from "react";
 import { useAuth } from "../auth/AuthProvider";
 import { useAccountPreferences } from "../features/settings/useAccountPreferences";
 import { en } from "./en";
+import { browserLocale, publishRequestLocale, readGuestLocale, storageKey, type Locale } from "./locale";
 import { ru } from "./ru";
 
+export { browserLocale, supportedLocale, type Locale } from "./locale";
+
 const dictionary = { ru, en };
-export type Locale = keyof typeof dictionary;
-const storageKey = "itmatch.locale";
-const englishHintRegions = new Set(["GB", "US", "AU", "NZ"]);
-
-export function supportedLocale(value: string): Locale | null {
-  const language = value.toLowerCase().split("-")[0];
-  return language === "ru" || language === "en" ? language : null;
-}
-
-export function browserLocale(languages: readonly string[] = navigator.languages): Locale {
-  let region: string | undefined;
-  for (const language of languages) {
-    try {
-      const tag = new Intl.Locale(language);
-      const locale = supportedLocale(tag.language);
-      if (locale) return locale;
-      region ??= tag.region;
-    } catch (error) {
-      if (!(error instanceof RangeError)) throw error;
-    }
-  }
-  return region && englishHintRegions.has(region) ? "en" : "ru";
-}
-
-function readLocale(): Locale | null {
-  try {
-    return supportedLocale(localStorage.getItem(storageKey) ?? "");
-  } catch {
-    return null;
-  }
-}
-
 const LocaleContext = createContext<{
   locale: Locale;
   selection: Locale | null;
@@ -49,7 +20,7 @@ const LocaleContext = createContext<{
 });
 
 export function LocaleProvider({ children }: { children: ReactNode }) {
-  const [guest, updateGuest] = useState(readLocale);
+  const [guest, updateGuest] = useState(readGuestLocale);
   const userId = useAuth().user?.id;
 
   function setGuest(value: Locale | null) {
@@ -83,6 +54,9 @@ function LocaleScope({ userId, guest, setGuest, children }: {
     if (userId) preferences.update({ locale: value });
     else setGuest(value);
   }
+
+  // Publish the committed language before auth and query startup effects can send requests.
+  useLayoutEffect(() => publishRequestLocale(locale), [locale]);
 
   useEffect(() => {
     document.documentElement.lang = locale;

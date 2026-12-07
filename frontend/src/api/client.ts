@@ -1,4 +1,5 @@
 // HTTP-клиент API: токен из памяти, единый формат ошибок, автоматический refresh при 401.
+import { requestLocale } from "../i18n/locale";
 import { ApiError, toApiError } from "./errors";
 import { session } from "./session";
 
@@ -22,6 +23,15 @@ function readCookie(name: string): string | null {
   return match ? decodeURIComponent(match.slice(name.length + 1)) : null;
 }
 
+function buildHeaders(extra?: Record<string, string>): Record<string, string> {
+  const headers = { ...extra };
+  for (const key of Object.keys(headers)) {
+    if (key.toLowerCase() === "accept-language") delete headers[key];
+  }
+  headers["Accept-Language"] = requestLocale();
+  return headers;
+}
+
 function buildUrl(path: string, query?: Query): string {
   const params = new URLSearchParams();
   for (const [key, value] of Object.entries(query ?? {})) {
@@ -36,7 +46,7 @@ function buildUrl(path: string, query?: Query): string {
 }
 
 function send(method: Method, url: string, token: string | null, { body, headers: extra, cache, signal }: Options) {
-  const headers: Record<string, string> = { ...extra };
+  const headers = buildHeaders(extra);
   // FormData (загрузка файла): заголовок с границей частей браузер выставит сам
   const isForm = body instanceof FormData;
   if (body !== undefined && !isForm) headers["Content-Type"] = "application/json";
@@ -78,7 +88,7 @@ async function doRefresh(): Promise<RefreshResult> {
     const res = await fetch(`${BASE}/auth/refresh`, {
       method: "POST",
       credentials: "same-origin",
-      headers: { "X-CSRF-Token": csrf },
+      headers: buildHeaders({ "X-CSRF-Token": csrf }),
     });
     if (res.status === 401 || res.status === 403) return "invalid";
     if (!res.ok) return "transient";
@@ -130,7 +140,7 @@ export async function logoutRequest(): Promise<void> {
   const res = await fetch(`${BASE}/auth/logout`, {
     method: "POST",
     credentials: "same-origin",
-    headers: { "X-CSRF-Token": csrf },
+    headers: buildHeaders({ "X-CSRF-Token": csrf }),
   });
   if (!res.ok) throw await toApiError(res);
 }
