@@ -526,6 +526,8 @@ class RecruiterContactsService:
 
     async def list_recipients(self, vacancy_id: uuid.UUID) -> tuple[RecipientSummary, ...]:
         policy.ensure(self.principal, Action.PROFILE_MANAGE_OWN)
+        # The router reads quota next in the same transaction.
+        await _lock_candidate(self.session, self.principal.user_id)
         await _lock_registry(self.session)
         context = await self._context(vacancy_id, await self._now())
         related = await self._related(vacancy_id, context.company_id)
