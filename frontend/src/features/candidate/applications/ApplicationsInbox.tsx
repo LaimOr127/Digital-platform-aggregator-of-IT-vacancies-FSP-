@@ -86,6 +86,9 @@ function Row({ item, onAccept, onDecline, onWithdraw }: RowProps) {
   const t = useScreenCopy();
   const open = item.status === "sent" || item.status === "viewed";
   const left = open ? daysLeft(item.expires_at) : null;
+  const answerDate = item.direction === "response" && (item.status === "accepted" || item.status === "declined")
+    ? item.responded_at
+    : null;
   return (
     <article className="rounded-2xl border border-line bg-surface p-5">
       <div className="flex items-start justify-between gap-3">
@@ -98,7 +101,9 @@ function Row({ item, onAccept, onDecline, onWithdraw }: RowProps) {
           </p>
         </div>
         <span className="shrink-0">
-          <Badge tone={applicationTone[item.status]}>{labels.applicationStatus[item.status]}</Badge>
+          <Badge tone={answerDate ? "neutral" : applicationTone[item.status]}>
+            {answerDate ? t("Ответ получен") : labels.applicationStatus[item.status]}
+          </Badge>
         </span>
       </div>
       <p className="mt-3 text-lg font-semibold tabular"><Salary min={item.salary_min} max={item.salary_max} /></p>
@@ -111,7 +116,7 @@ function Row({ item, onAccept, onDecline, onWithdraw }: RowProps) {
       {item.company.description && (
         <ExpandableText className="mt-2 text-sm" label={t("О компании")} text={item.company.description} />
       )}
-      {item.contact_method && (
+      {item.direction === "invitation" && item.contact_method && (
         <p className="mt-3 rounded-xl border border-accent/30 bg-accent/5 px-4 py-3 text-sm">
           <span className="text-muted">{t("Как связаться:") + " "}</span>
           <span className="font-medium">{item.contact_method}</span>
@@ -120,7 +125,28 @@ function Row({ item, onAccept, onDecline, onWithdraw }: RowProps) {
       {item.direction === "response" && item.message && (
         <p className="mt-2 text-sm text-muted">{t("Ваше письмо:") + " "}{item.message}</p>
       )}
-      {item.decline_reason && <p className="mt-2 text-sm text-muted">{t("Причина отказа:") + " "}{item.decline_reason}</p>}
+      {item.direction === "invitation" && item.decline_reason && (
+        <p className="mt-2 text-sm text-muted">{t("Причина отказа:") + " "}{item.decline_reason}</p>
+      )}
+      {answerDate && (
+        <details className="mt-3">
+          <summary className="w-fit cursor-pointer rounded-lg px-2 py-2 text-sm font-medium text-accent">
+            {t("Ответ компании")}
+          </summary>
+          <div className="mt-2 space-y-2 rounded-xl border border-line bg-surface-2 px-4 py-3 text-sm">
+            <p>
+              <Badge tone={applicationTone[item.status]}>{labels.applicationStatus[item.status]}</Badge>
+              <span className="ml-2 text-muted">{formatDate(answerDate)}</span>
+            </p>
+            {item.status === "accepted" && item.contact_method && (
+              <p className="break-words">{t("Как связаться:") + " "}{item.contact_method}</p>
+            )}
+            {item.status === "declined" && item.decline_reason && (
+              <p className="whitespace-pre-line break-words">{t("Причина отказа:") + " "}{item.decline_reason}</p>
+            )}
+          </div>
+        </details>
+      )}
       {open && (
         <div className="mt-4 flex flex-wrap gap-2 border-t border-line pt-4">
           {item.direction === "invitation" ? (

@@ -1,4 +1,6 @@
 export const screenCopyEn = {
+  "Ответ получен": "Reply received",
+  "Ответ компании": "Company reply",
   "Мой профиль": "My profile",
   "Работодатели видят профиль анонимно и приходят к вам сами — с вакансией и зарплатной вилкой.": "Employers see your anonymous profile and can reach out with a job and salary range.",
   "PDF-профиль": "Profile PDF",

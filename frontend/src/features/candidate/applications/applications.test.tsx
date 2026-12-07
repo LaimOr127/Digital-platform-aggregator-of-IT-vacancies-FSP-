@@ -48,6 +48,15 @@ const vacancy = {
 const vacancyId = "c6d84952-4025-4829-bb4c-b1a390aab23d";
 const vacancyRoute = `/app/vacancies/${vacancyId}`;
 const vacancyEndpoint = `/candidate/vacancies/${vacancyId}`;
+const answeredResponse = {
+  ...invitation,
+  id: "39b11514-dd41-422e-a3b8-387540471d1a",
+  vacancy_id: vacancyId,
+  direction: "response",
+  status: "accepted",
+  responded_at: "2026-10-06T09:00:00Z",
+  contact_method: "example@example.org",
+};
 
 function renderVacancyLink(path = vacancyRoute) {
   return renderWithApp(
@@ -127,6 +136,40 @@ describe("candidate contact flow", () => {
     expect(await screen.findByText("Ваше письмо: Готова к собеседованию")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Отозвать отклик" })).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Пройти тест" })).toHaveAttribute("href", "/app/assessment");
+  });
+
+  it("keeps the company reply collapsed until the candidate opens it", async () => {
+    serveRoutes({
+      "/candidate/applications": () => json({ items: [answeredResponse], next_cursor: null }),
+    });
+    renderWithApp(<ApplicationsInbox direction="response" />);
+    const reply = await screen.findByText("Ответ компании");
+    expect(screen.getByText("Ответ получен")).toBeVisible();
+    expect(screen.getByText(/example@example.org/)).not.toBeVisible();
+
+    const user = userEvent.setup();
+    await user.click(reply);
+    expect(reply).toHaveFocus();
+    expect(screen.getByText(/example@example.org/)).toBeVisible();
+    await user.click(reply);
+    expect(reply).toHaveFocus();
+    expect(screen.getByText(/example@example.org/)).not.toBeVisible();
+  });
+
+  it("offers no reply disclosure for pending responses or rows without a response date", async () => {
+    serveRoutes({
+      "/candidate/applications": () => json({
+        items: [
+          { ...answeredResponse, title: "Ожидающий отклик", status: "viewed", responded_at: null, contact_method: null },
+          { ...answeredResponse, id: "b2", title: "Пустой ответ", responded_at: null, contact_method: null },
+        ],
+        next_cursor: null,
+      }),
+    });
+    renderWithApp(<ApplicationsInbox direction="response" />);
+    expect(await screen.findByRole("heading", { name: "Ожидающий отклик" })).toBeVisible();
+    expect(screen.getByRole("heading", { name: "Пустой ответ" })).toBeVisible();
+    expect(screen.queryByText("Ответ компании")).not.toBeInTheDocument();
   });
 
   it("responds to a vacancy with a cover letter", async () => {
