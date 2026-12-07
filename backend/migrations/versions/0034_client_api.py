@@ -3,7 +3,7 @@
 Revision ID: 0034
 Revises: 0033
 
-Downgrade drops D's grants, key hashes, counters and origin markers. The
+Downgrade drops D's grants, key hashes, counters, read receipts and origin markers. The
 append-only audit remains. To preserve D state, take a consistent backup before
 downgrade. Otherwise reapply 0034, regrant through trusted transitions, and
 issue new keys. Restore origin markers only from verified source records.
@@ -24,7 +24,8 @@ depends_on: str | Sequence[str] | None = None
 _KEYS = "client_api_keys"
 _ENTITLEMENTS = "client_api_entitlements"
 _USAGE = "client_api_daily_usage"
-_TABLES = (_KEYS, _ENTITLEMENTS, _USAGE)
+_RECEIPTS = "client_api_read_receipts"
+_TABLES = (_KEYS, _ENTITLEMENTS, _USAGE, _RECEIPTS)
 _KEY_ID = "current_setting('app.client_api_key_id', true)"
 _SUBJECT_ID = "current_setting('app.client_api_subject_id', true)"
 _OPERATION = "current_setting('app.client_api_operation', true)"
@@ -47,6 +48,12 @@ _MANAGE = f"({_OWNER}) AND ({_ORDINARY})"
 _READ = f"({_OWNER}) AND ({_OPERATION} IN ('1', '2', '4', '8'))"
 _LOOKUP = f"{ROLE} = 'client_api_lookup' AND id::text = {_KEY_ID}"
 _BILLING = f"{ROLE} = 'billing_runtime' AND ({_SAME_SUBJECT})"
+_RECEIPT_READ = f"({_READ}) AND key_id::text = {_KEY_ID}"
+_RECEIPT_CLEANUP = f"""({_MANAGE}) AND (
+    expires_at <= clock_timestamp() OR EXISTS (
+        SELECT 1 FROM client_api_keys k WHERE k.id = key_id AND k.revoked_at IS NOT NULL
+    )
+)"""
 _ISSUE = f"""({_MANAGE}) AND actor_id::text = {UID} AND (
     ({ROLE} = 'candidate' AND membership_id IS NULL)
     OR ({ROLE} = 'employer' AND EXISTS (
@@ -123,6 +130,7 @@ def upgrade() -> None:
         sa.Column("created_at", sa.DateTime(timezone=True), nullable=False),
         sa.Column("expires_at", sa.DateTime(timezone=True), nullable=False),
         sa.Column("revoked_at", sa.DateTime(timezone=True)),
+        sa.UniqueConstraint("id", "subject_id"),
         sa.CheckConstraint("scopes BETWEEN 1 AND 15", name="valid_scopes"),
         sa.CheckConstraint("grant_generation > 0", name="valid_generation"),
         sa.CheckConstraint("expires_at > created_at", name="valid_lifetime"),
@@ -138,6 +146,30 @@ def upgrade() -> None:
         sa.Column("day", sa.Date(), primary_key=True),
         sa.Column("used", sa.Integer(), nullable=False),
         sa.CheckConstraint("used > 0", name="positive_usage"),
+    )
+    op.create_table(
+        _RECEIPTS,
+        sa.Column("key_id", sa.Uuid(), primary_key=True),
+        sa.Column("request_id", sa.Uuid(), primary_key=True),
+        sa.Column("subject_id", sa.Uuid(), nullable=False),
+        sa.Column("scope", sa.SmallInteger(), nullable=False),
+        sa.Column("resource_id", sa.Uuid()),
+        sa.Column("page_limit", sa.Integer(), nullable=False),
+        sa.Column("page_offset", sa.BigInteger(), nullable=False),
+        sa.Column("remaining", sa.Integer(), nullable=False),
+        sa.Column("resets_at", sa.DateTime(timezone=True), nullable=False),
+        sa.Column("expires_at", sa.DateTime(timezone=True), nullable=False),
+        sa.ForeignKeyConstraint(
+            ["key_id", "subject_id"],
+            ["client_api_keys.id", "client_api_keys.subject_id"],
+            ondelete="CASCADE",
+        ),
+        sa.CheckConstraint("scope IN (1, 2, 4, 8)", name="valid_scope"),
+        sa.CheckConstraint("page_limit BETWEEN 1 AND 100 AND page_offset >= 0", name="valid_page"),
+        sa.CheckConstraint("remaining >= 0", name="valid_remaining"),
+    )
+    op.create_index(
+        "ix_client_api_read_receipts_subject_expiry", _RECEIPTS, ["subject_id", "expires_at"]
     )
     enable(
         _TABLES,
@@ -164,6 +196,23 @@ def upgrade() -> None:
             policy("client_api_usage_read", _USAGE, "SELECT", _READ, check=False),
             policy("client_api_usage_consume", _USAGE, "INSERT", _READ),
             policy("client_api_usage_increment", _USAGE, "UPDATE", _READ),
+            policy("client_api_receipt_read", _RECEIPTS, "SELECT", _RECEIPT_READ, check=False),
+            policy(
+                "client_api_receipt_record",
+                _RECEIPTS,
+                "INSERT",
+                f"({_RECEIPT_READ}) AND scope::text = {_OPERATION}",
+            ),
+            policy(
+                "client_api_receipt_cleanup_view",
+                _RECEIPTS,
+                "SELECT",
+                _RECEIPT_CLEANUP,
+                check=False,
+            ),
+            policy(
+                "client_api_receipt_cleanup", _RECEIPTS, "DELETE", _RECEIPT_CLEANUP, check=False
+            ),
         ],
     )
     if is_postgres():

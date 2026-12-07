@@ -17,6 +17,7 @@ from app.db.session import set_rls_context
 from app.models import Application, AuditLog, CandidateProfile, CompanyMember, User, Vacancy
 from app.models.client_api import ClientApiScope
 from app.models.enums import ApplicationDirection, MemberRole, UserRole
+from app.services import client_api
 from app.services.access import Principal
 from app.services.client_api import (
     ClientApiEntitlementEvent,
@@ -518,6 +519,169 @@ async def test_last_slot_is_atomic_across_keys_and_connections(db):
     assert await _usage() == [(1,)]
 
 
+async def test_concurrent_retry_charges_and_audits_once_at_last_slot(db):
+    actor = await _candidate(db)
+    await _grant(db, await _plus(db, actor))
+    issued = await _issue(db, actor, PROFILE, CANDIDATE_APPLICATIONS)
+    request_id = uuid.uuid4()
+    policy = replace(POLICY, daily_limit=1)
+    async with db.sessionmaker() as first, db.sessionmaker() as second:
+        assert await first.scalar(text("SELECT pg_backend_pid()")) != await second.scalar(
+            text("SELECT pg_backend_pid()")
+        )
+        first_result, retry_result = await asyncio.gather(
+            ClientApiService(first, policy=policy).read(
+                issued.secret, scope=PROFILE, request_id=request_id
+            ),
+            ClientApiService(second, policy=policy).read(
+                issued.secret, scope=PROFILE, request_id=request_id
+            ),
+        )
+    assert first_result == retry_result and first_result.remaining == 0
+    with pytest.raises(ClientApiQuotaExceeded):
+        await _read(db, issued, PROFILE, policy=policy, request_id=uuid.uuid4())
+    for parameters in (
+        {"offset": 1},
+        {"limit": 1},
+        {"resource_id": uuid.uuid4()},
+    ):
+        with pytest.raises(ClientApiForbidden, match="request identity was reused"):
+            await _read(db, issued, PROFILE, policy=policy, request_id=request_id, **parameters)
+    with pytest.raises(ClientApiForbidden, match="request identity was reused"):
+        await _read(db, issued, CANDIDATE_APPLICATIONS, policy=policy, request_id=request_id)
+    assert await _usage() == [(1,)]
+    assert await _owner_sql("SELECT count(*) FROM audit_log WHERE action = 'client_api.read'") == [
+        (1,)
+    ]
+    assert await _owner_sql("SELECT count(*) FROM client_api_read_receipts") == [(1,)]
+
+
+async def test_retry_can_cross_utc_midnight_and_still_reads_current_projection(db, monkeypatch):
+    actor = await _candidate(db)
+    await _grant(db, await _plus(db, actor))
+    issued = await _issue(db, actor, PROFILE)
+    other_key = await _issue(db, actor, PROFILE)
+    request_id = uuid.uuid4()
+    policy = replace(POLICY, daily_limit=1)
+    (profile,) = await _owner_sql(
+        "SELECT id, version FROM candidate_profiles WHERE user_id = :id", id=actor.user_id
+    )
+    first = await _read(
+        db, issued, PROFILE, resource_id=profile.id, policy=policy, request_id=request_id
+    )
+    await _owner_sql(
+        "UPDATE candidate_profiles SET version = version + 1 WHERE id = :id", id=profile.id
+    )
+
+    async def just_past_midnight(_session):
+        return first.resets_at + timedelta(seconds=1)
+
+    monkeypatch.setattr(client_api, "_database_time", just_past_midnight)
+    retry = await _read(
+        db, issued, PROFILE, resource_id=profile.id, policy=policy, request_id=request_id
+    )
+    assert retry.items[0]["version"] == first.items[0]["version"] + 1
+    assert retry.remaining == first.remaining == 0
+    assert retry.resets_at == first.resets_at
+    assert await _usage() == [(1,)]
+
+    separate = await _read(
+        db, other_key, PROFILE, resource_id=profile.id, policy=policy, request_id=request_id
+    )
+    assert separate.resets_at == first.resets_at + timedelta(days=1)
+    assert await _usage() == [(1,), (1,)]
+    assert await _owner_sql("SELECT count(*) FROM audit_log WHERE action = 'client_api.read'") == [
+        (2,)
+    ]
+
+    (key_scope,) = await _owner_sql(
+        "SELECT subject_id FROM client_api_keys WHERE id = :id", id=issued.key.id
+    )
+    async with db.sessionmaker() as session:
+        await set_rls_context(session, actor.user_id, actor.role)
+        await _context(
+            session,
+            key_id=issued.key.id,
+            subject_id=key_scope.subject_id,
+            owner_id=actor.user_id,
+            operation=PROFILE,
+        )
+        assert await session.scalar(text("SELECT count(*) FROM client_api_read_receipts")) == 1
+        assert (
+            await session.scalar(
+                text("SELECT count(*) FROM client_api_read_receipts WHERE key_id = :other"),
+                {"other": other_key.key.id},
+            )
+            == 0
+        )
+        result = await session.execute(
+            text("UPDATE client_api_read_receipts SET remaining = 99 RETURNING request_id")
+        )
+        assert not result.all()
+        result = await session.execute(
+            text("DELETE FROM client_api_read_receipts RETURNING key_id")
+        )
+        assert not result.all()
+    await _owner_sql("DELETE FROM candidate_profiles WHERE id = :id", id=profile.id)
+    with pytest.raises(ClientApiNotFound):
+        await _read(
+            db, issued, PROFILE, resource_id=profile.id, policy=policy, request_id=request_id
+        )
+    assert await _usage() == [(1,), (1,)]
+
+
+@pytest.mark.parametrize(
+    ("change", "error"),
+    [
+        ("revoke", InvalidApiKey),
+        ("downgrade", ClientApiForbidden),
+        ("membership", ClientApiForbidden),
+    ],
+)
+async def test_retry_reauthorizes_after_key_or_entitlement_changes(db, change, error):
+    actor = (await _publish(db)).owner
+    checkout = await _plus(db, actor)
+    await _grant(db, checkout)
+    issued = await _issue(db, actor, VACANCIES)
+    request_id = uuid.uuid4()
+    await _read(db, issued, VACANCIES, request_id=request_id)
+    if change == "revoke":
+        async with service(db, actor) as api:
+            await api.revoke(actor, owner_id=actor.company_id, key_id=issued.key.id)
+        assert await _owner_sql("SELECT count(*) FROM client_api_read_receipts") == [(0,)]
+    elif change == "downgrade":
+        await _grant(db, checkout, version=2, days=None)
+    else:
+        await _owner_sql("DELETE FROM company_members WHERE user_id = :id", id=actor.user_id)
+    with pytest.raises(error):
+        await _read(db, issued, VACANCIES, request_id=request_id)
+    assert await _usage() == [(1,)]
+    assert await _owner_sql("SELECT count(*) FROM audit_log WHERE action = 'client_api.read'") == [
+        (1,)
+    ]
+
+
+async def test_key_management_cleans_only_own_expired_receipts(db):
+    actor, other = await _candidate(db), await _candidate(db)
+    await _grant(db, await _plus(db, actor))
+    await _grant(db, await _plus(db, other))
+    issued, other_key = await _issue(db, actor, PROFILE), await _issue(db, other, PROFILE)
+    request_id = uuid.uuid4()
+    await _read(db, issued, PROFILE, request_id=request_id)
+    await _read(db, other_key, PROFILE, request_id=request_id)
+    await _owner_sql(
+        "UPDATE client_api_keys SET created_at = now() - interval '1 day', expires_at = now()"
+    )
+    await _owner_sql("UPDATE client_api_read_receipts SET expires_at = now()")
+    with pytest.raises(InvalidApiKey):
+        await _read(db, issued, PROFILE, request_id=request_id)
+    assert await _owner_sql("SELECT count(*) FROM client_api_read_receipts") == [(2,)]
+    async with service(db, actor) as api:
+        (visible_key,) = await api.list_keys(actor, owner_id=actor.user_id)
+        assert visible_key.id == issued.key.id
+    assert await _owner_sql("SELECT key_id FROM client_api_read_receipts") == [(other_key.key.id,)]
+
+
 @pytest.mark.parametrize("read_first", [False, True])
 async def test_revoke_and_read_serialize(db, monkeypatch, read_first):
     actor = await _candidate(db)
@@ -588,11 +752,13 @@ async def test_audit_database_failure_rolls_back_charge_and_returns_generic_erro
         with pytest.raises(ClientApiUnavailable, match=r"^client API data unavailable$"):
             await _read(db, key, PROFILE, policy=policy, request_id=request_id)
         assert await _usage() == []
+        assert await _owner_sql("SELECT count(*) FROM client_api_read_receipts") == [(0,)]
     finally:
         await _owner_sql("DROP TRIGGER fail_client_api_audit ON audit_log")
         await _owner_sql("DROP FUNCTION fail_client_api_audit()")
     recovered = await _read(db, key, PROFILE, policy=policy, request_id=request_id)
     assert recovered.remaining == 0 and await _usage() == [(1,)]
+    assert await _owner_sql("SELECT request_id FROM client_api_read_receipts") == [(request_id,)]
     assert await _owner_sql(
         "SELECT count(*) FROM audit_log WHERE action = 'client_api.read' "
         "AND meta::jsonb ->> 'request_id' = :request_id",

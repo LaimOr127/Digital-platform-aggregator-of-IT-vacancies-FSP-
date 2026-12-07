@@ -160,6 +160,7 @@ async def test_d_empty_and_populated_upgrade_downgrade_restore():
             "VALUES (:id, current_date, 1)",
             id=subject,
         )
+        key_id = uuid.uuid4()
         await _sql(
             engine,
             """
@@ -168,10 +169,22 @@ async def test_d_empty_and_populated_upgrade_downgrade_restore():
                created_at, expires_at)
             VALUES (:id, :subject, :actor, :digest, 1, 1, now(), now() + interval '1 day')
             """,
-            id=uuid.uuid4(),
+            id=key_id,
             subject=subject,
             actor=actor,
             digest="0" * 64,
+        )
+        await _sql(
+            engine,
+            """
+            INSERT INTO client_api_read_receipts
+              (key_id, request_id, subject_id, scope, page_limit, page_offset, remaining,
+               resets_at, expires_at)
+            VALUES (:key, :request, :subject, 1, 50, 0, 1, now(), now() + interval '1 day')
+            """,
+            key=key_id,
+            request=uuid.uuid4(),
+            subject=subject,
         )
         await _sql(
             engine,
@@ -184,8 +197,8 @@ async def test_d_empty_and_populated_upgrade_downgrade_restore():
         assert await _sql(
             engine,
             "SELECT to_regclass('client_api_keys'), to_regclass('client_api_entitlements'), "
-            "to_regclass('client_api_daily_usage')",
-        ) == [(None, None, None)]
+            "to_regclass('client_api_daily_usage'), to_regclass('client_api_read_receipts')",
+        ) == [(None, None, None, None)]
         assert await _sql(engine, POLICIES) == before
         _alembic("upgrade", "head")
 
@@ -207,7 +220,8 @@ async def test_d_empty_and_populated_upgrade_downgrade_restore():
             engine,
             "SELECT (SELECT count(*) FROM client_api_keys), "
             "(SELECT count(*) FROM client_api_entitlements), "
-            "(SELECT count(*) FROM client_api_daily_usage)",
-        ) == [(0, 0, 0)]
+            "(SELECT count(*) FROM client_api_daily_usage), "
+            "(SELECT count(*) FROM client_api_read_receipts)",
+        ) == [(0, 0, 0, 0)]
     finally:
         await engine.dispose()

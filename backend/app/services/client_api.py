@@ -9,7 +9,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, time, timedelta
 from hashlib import sha256
 
-from sqlalchemy import Select, and_, func, select, text, true
+from sqlalchemy import Select, and_, delete, func, select, text, true
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -22,6 +22,7 @@ from app.models.client_api import (
     ClientApiDailyUsage,
     ClientApiEntitlement,
     ClientApiKey,
+    ClientApiReadReceipt,
     ClientApiScope,
 )
 from app.models.commercial import BillingScope, CommercialSubject, CommercialSubscription
@@ -172,6 +173,10 @@ async def _context(
             "owner_id": str(owner_id or ""),
         },
     )
+
+
+async def _database_time(session: AsyncSession) -> datetime:
+    return await session.scalar(select(func.clock_timestamp()))
 
 
 def _management_scope(principal: Principal, owner_id: uuid.UUID) -> _Scope:
@@ -336,6 +341,12 @@ class ClientApiService:
         subject = await _subject(self.session, owner)
         if subject is not None:
             await _context(self.session, subject_id=subject.id)
+            await self.session.execute(
+                delete(ClientApiReadReceipt).where(
+                    ClientApiReadReceipt.subject_id == subject.id,
+                    ClientApiReadReceipt.expires_at <= func.clock_timestamp(),
+                )
+            )
         return owner, actor, subject
 
     async def issue(
@@ -351,7 +362,7 @@ class ClientApiService:
                 raise ClientApiForbidden("client API scope is unavailable")
             if subject is None or actor.company_status not in (None, CompanyStatus.APPROVED):
                 raise ClientApiForbidden("client API entitlement is unavailable")
-            now = await self.session.scalar(select(func.clock_timestamp()))
+            now = await _database_time(self.session)
             generation = await _active_entitlement(self.session, subject.id, now)
             key_id = uuid.uuid4()
             secret = f"{key_id.hex}.{secrets.token_urlsafe(32)}"
@@ -399,7 +410,11 @@ class ClientApiService:
             if row is None:
                 raise ClientApiNotFound("client API key is unavailable")
             if row.revoked_at is None:
-                row.revoked_at = await self.session.scalar(select(func.clock_timestamp()))
+                row.revoked_at = await _database_time(self.session)
+                await self.session.flush()
+                await self.session.execute(
+                    delete(ClientApiReadReceipt).where(ClientApiReadReceipt.key_id == row.id)
+                )
                 await self.audit.record(
                     "client_api.key_revoked", actor.id, "client_api_key", row.id
                 )
@@ -451,7 +466,7 @@ class ClientApiService:
             )
             bound = (key.subject_id, key.actor_id, key.membership_id)
             key = await self._lookup(key_id, lock=True)
-            now = await self.session.scalar(select(func.clock_timestamp()))
+            now = await _database_time(self.session)
             if (
                 key is None
                 or not secrets.compare_digest(key.secret_hash, digest)
@@ -467,20 +482,59 @@ class ClientApiService:
                 or scope not in _SCOPES[owner.kind]
                 or not key.scopes & scope.value
                 or not 1 <= limit <= 100
-                or offset < 0
+                or not 0 <= offset < 2**63
                 or (request_id is not None and not isinstance(request_id, uuid.UUID))
             ):
                 raise ClientApiForbidden("client API operation is unavailable")
             role = UserRole.CANDIDATE if actor.membership_id is None else UserRole.EMPLOYER
             await set_rls_context(self.session, actor.id, role)
-            await _context(self.session, subject_id=subject.id, operation=scope, owner_id=owner.id)
+            await _context(
+                self.session,
+                key_id=key_id,
+                subject_id=subject.id,
+                operation=scope,
+                owner_id=owner.id,
+            )
             generation = await _active_entitlement(self.session, subject.id, now)
             if key.grant_generation != generation:
                 raise ClientApiForbidden("client API entitlement is unavailable")
+
+            receipt = None
+            if request_id is not None:
+                receipt = await self.session.get(
+                    ClientApiReadReceipt, (key_id, request_id), populate_existing=True
+                )
+            if receipt is not None and (
+                receipt.scope,
+                receipt.resource_id,
+                receipt.page_limit,
+                receipt.page_offset,
+            ) != (scope.value, resource_id, limit, offset):
+                raise ClientApiForbidden("client API request identity was reused")
+
             items, total = await _read_page(self.session, owner, scope, resource_id, limit, offset)
+            if receipt is not None:
+                return ClientApiRead(items, total, receipt.remaining, receipt.resets_at)
+
             day = now.astimezone(UTC).date()
             resets_at = datetime.combine(day + timedelta(days=1), time.min, tzinfo=UTC)
             used = await self._consume(subject.id, day, resets_at)
+            remaining = self.policy.daily_limit - used
+            if request_id is not None:
+                self.session.add(
+                    ClientApiReadReceipt(
+                        key_id=key_id,
+                        request_id=request_id,
+                        subject_id=subject.id,
+                        scope=scope.value,
+                        resource_id=resource_id,
+                        page_limit=limit,
+                        page_offset=offset,
+                        remaining=remaining,
+                        resets_at=resets_at,
+                        expires_at=key.expires_at,
+                    )
+                )
             await self.audit.record(
                 "client_api.read",
                 actor.id,
@@ -488,7 +542,7 @@ class ClientApiService:
                 key_id,
                 {"scope": scope.name, "request_id": str(request_id or uuid.uuid4())},
             )
-            result = ClientApiRead(items, total, self.policy.daily_limit - used, resets_at)
+            result = ClientApiRead(items, total, remaining, resets_at)
         return result
 
     async def _consume(self, subject_id: uuid.UUID, day: date, resets_at: datetime) -> int:
@@ -541,7 +595,7 @@ class TrustedClientApiBilling:
                     ):
                         raise ClientApiForbidden("client API billing version was reused")
                     return False
-                now = await self.session.scalar(select(func.clock_timestamp()))
+                now = await _database_time(self.session)
                 subscription = await self.session.get(
                     CommercialSubscription, subject.id, populate_existing=True
                 )
