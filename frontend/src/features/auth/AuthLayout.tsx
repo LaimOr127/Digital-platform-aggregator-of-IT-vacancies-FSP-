@@ -30,36 +30,30 @@ type Props = { title: string; subtitle?: ReactNode; children: ReactNode; audienc
 export function AuthLayout({ title, subtitle, children, audience = "candidate" }: Props) {
   const pitch = PITCH[audience];
   return (
-    <div className="grid min-h-dvh lg:grid-cols-2">
-      <aside className="auth-aside hidden flex-col justify-between p-10 lg:flex">
+    <div className="min-h-dvh px-4 sm:px-6">
+      <header className="mx-auto flex h-[4.25rem] max-w-6xl items-center border-b border-line">
         <Logo />
-        <div className="relative">
-          <h2 className="text-3xl font-semibold leading-tight tracking-tight">
-            {pitch.title[0]}
-            <br />
-            {pitch.title[1]}
+      </header>
+
+      <main className="mx-auto grid max-w-6xl items-start gap-12 py-8 sm:py-16 lg:grid-cols-[minmax(0,27rem)_minmax(0,1fr)] lg:gap-20">
+        <div className="mx-auto w-full max-w-md rounded-xl border border-line bg-surface p-5 sm:p-8">
+          <h1 className="text-2xl font-semibold tracking-tight sm:text-3xl">{title}</h1>
+          {subtitle && <p className="mt-2 text-sm text-muted">{subtitle}</p>}
+          <div className="mt-7">{children}</div>
+        </div>
+        <aside className="hidden min-w-0 lg:block lg:py-6">
+          <h2 className="max-w-xl text-4xl font-semibold leading-tight tracking-tight">
+            {pitch.title.join(" ")}
           </h2>
-          <ul className="mt-8 flex flex-col gap-4">
+          <ul className="mt-7 grid divide-y divide-line border-y border-line">
             {pitch.points.map(({ icon: Icon, text }) => (
-              <li key={text} className="flex items-center gap-3">
-                <Icon className="size-5 shrink-0" aria-hidden />
+              <li key={text} className="flex items-center gap-3 py-3.5 text-muted">
+                <Icon className="size-5 shrink-0 text-info" aria-hidden />
                 {text}
               </li>
             ))}
           </ul>
-        </div>
-        <span aria-hidden />
-      </aside>
-
-      <main className="flex flex-col px-4 py-8 sm:px-10">
-        <div className="lg:hidden">
-          <Logo />
-        </div>
-        <div className="m-auto w-full max-w-md py-10">
-          <h1 className="text-2xl font-semibold tracking-tight">{title}</h1>
-          {subtitle && <p className="mt-2 text-sm text-muted">{subtitle}</p>}
-          <div className="mt-8">{children}</div>
-        </div>
+        </aside>
       </main>
     </div>
   );

@@ -190,7 +190,7 @@ function RespondDialog({ vacancy, onClose }: { vacancy: BoardVacancy | null; onC
   const [message, setMessage] = useState("");
   const needsContacts = respond.error instanceof ApiError && respond.error.code === "contacts_required";
   return (
-    <Dialog open={vacancy !== null} title="Отклик на вакансию" onClose={onClose} busy={respond.isPending}>
+    <Dialog open={vacancy !== null} title="Отклик на вакансию" onClose={onClose} busy={respond.isPending} mobileSheet>
       <p className="text-sm text-muted">
         «{vacancy?.title}» в компании «{vacancy?.company.name}». Компания сразу получит ваше имя и контакты из профиля.
       </p>

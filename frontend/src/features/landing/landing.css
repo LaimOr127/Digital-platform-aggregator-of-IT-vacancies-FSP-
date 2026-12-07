@@ -1,0 +1,328 @@
+.landing-wrap {
+  width: min(100% - 2rem, 75rem);
+  margin-inline: auto;
+}
+
+.landing-header,
+.landing-header nav,
+.landing-actions,
+.landing-footer {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+}
+
+.landing-header {
+  min-height: 4.25rem;
+  justify-content: space-between;
+  border-bottom: 1px solid var(--border);
+}
+
+.landing-nav-link {
+  display: inline-flex;
+  min-height: 2.75rem;
+  align-items: center;
+  color: var(--muted);
+  font-size: 0.9rem;
+}
+
+.landing-nav-link:hover {
+  color: var(--text);
+}
+
+.landing-hero {
+  padding-block: clamp(2.75rem, 7vw, 5.5rem) clamp(2.25rem, 5vw, 4rem);
+}
+
+.landing-hero h1 {
+  max-width: 50rem;
+  font-size: clamp(2.25rem, 5.45vw, 4.55rem);
+  font-weight: 780;
+  line-height: 1.02;
+  letter-spacing: -0.048em;
+  text-wrap: balance;
+}
+
+.landing-hero > p {
+  max-width: 43rem;
+  margin-block: 1.25rem 1.75rem;
+  color: var(--muted);
+  font-size: clamp(1rem, 1.8vw, 1.25rem);
+  line-height: 1.5;
+}
+
+.landing-actions {
+  flex-wrap: wrap;
+  gap: 0.65rem;
+}
+
+.intake,
+.landing-pilot {
+  scroll-margin-top: 1rem;
+}
+
+.intake {
+  padding: clamp(1rem, 3vw, 2rem);
+  border: 1px solid var(--border);
+  border-radius: 0.875rem;
+  background-color: #162238;
+  background-image: radial-gradient(circle, rgb(183 213 252 / 15%) 1px, transparent 1px);
+  background-size: 1.25rem 1.25rem;
+}
+
+.intake h2 {
+  margin-bottom: 1.2rem;
+  font-size: 1.15rem;
+  font-weight: 650;
+}
+
+.intake-map {
+  display: grid;
+  grid-template-columns: 1fr clamp(2rem, 6vw, 5rem) 0.95fr clamp(2rem, 6vw, 5rem) 1fr;
+  align-items: center;
+}
+
+.intake-endpoints {
+  display: grid;
+  gap: 0.75rem;
+}
+
+.intake-lane {
+  --lane: var(--lane-company);
+  display: grid;
+  min-width: 0;
+  min-height: 4.25rem;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: 0.7rem;
+  padding: 0.65rem 0.75rem;
+  border: 1px solid var(--border);
+  border-radius: 0.625rem;
+  background: var(--surface);
+}
+
+.intake-lane--candidate {
+  --lane: var(--lane-candidate);
+}
+
+.intake-lane-icon {
+  display: grid;
+  width: 2.35rem;
+  height: 2.35rem;
+  place-items: center;
+  border-radius: 0.4rem;
+  color: var(--lane);
+  background: color-mix(in srgb, var(--lane) 13%, var(--surface));
+}
+
+.intake-lane-role {
+  color: var(--lane);
+  font-size: 0.78rem;
+  font-weight: 600;
+}
+
+.intake-lane p {
+  margin-top: 0.125rem;
+  font-size: 0.93rem;
+  font-weight: 560;
+  line-height: 1.25;
+}
+
+.intake-core {
+  position: relative;
+  min-width: 0;
+}
+
+.intake-ticket {
+  display: flex;
+  min-height: 4.75rem;
+  align-items: center;
+  justify-content: center;
+  gap: 0.7rem;
+  padding: 0.7rem;
+  border-inline-start: 4px solid var(--accent);
+  border-radius: 0.625rem;
+  background: var(--text);
+  color: var(--bg);
+}
+
+.intake-ticket svg {
+  flex: none;
+}
+
+.intake-ticket h3 {
+  font-size: clamp(0.98rem, 1.55vw, 1.25rem);
+  font-weight: 720;
+  line-height: 1.12;
+}
+
+.intake-core > p {
+  position: absolute;
+  inset: calc(100% + 0.65rem) 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.35rem;
+  padding: 0.45rem 0.3rem;
+  border: 1px dashed var(--border);
+  border-radius: 0.45rem;
+  background: #162238;
+  color: var(--muted);
+  text-align: center;
+  font-size: 0.78rem;
+}
+
+.intake-core > p svg {
+  flex: none;
+}
+
+.intake-join {
+  position: relative;
+  min-width: 0;
+  height: 5rem;
+}
+
+.intake-join::before,
+.intake-join::after {
+  position: absolute;
+  content: "";
+}
+
+.intake-join::before {
+  inset: 0 45% 0 0;
+  border: 1px solid var(--control);
+  border-left: 0;
+  border-radius: 0 0.6rem 0.6rem 0;
+}
+
+.intake-join::after {
+  inset: 50% 0 auto 55%;
+  border-top: 1px solid var(--control);
+}
+
+.intake-join--out {
+  transform: scaleX(-1);
+}
+
+.intake-note {
+  margin-top: 1.1rem;
+  color: var(--muted);
+  font-size: 0.85rem;
+  line-height: 1.45;
+}
+
+.landing-pilot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1.3rem;
+  margin-top: clamp(3.5rem, 7.5vw, 6.5rem);
+  padding: clamp(1.1rem, 4vw, 2.75rem);
+  border: 1px solid var(--border);
+  border-radius: 0.875rem;
+  background: var(--surface);
+}
+
+.landing-pilot h2 {
+  font-size: clamp(1.5rem, 3.5vw, 2.4rem);
+  font-weight: 720;
+  line-height: 1.12;
+  letter-spacing: -0.033em;
+}
+
+.landing-pilot p {
+  max-width: 51ch;
+  margin-top: 0.7rem;
+  color: var(--muted);
+}
+
+.landing-footer {
+  flex-wrap: wrap;
+  margin-top: 3rem;
+  padding-block: 1.45rem;
+  border-top: 1px solid var(--border);
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+
+@media (min-width: 52rem) and (prefers-reduced-motion: no-preference) {
+  .intake-join::before,
+  .intake-join::after {
+    transform-origin: left;
+    animation: intake-connect 360ms ease-out both;
+  }
+
+  .intake-join--out::before,
+  .intake-join--out::after {
+    animation-delay: 140ms;
+  }
+}
+
+@keyframes intake-connect {
+  from { opacity: 0.25; transform: scaleX(0.3); }
+  to { opacity: 1; transform: scaleX(1); }
+}
+
+@media (max-width: 51.99rem) {
+  .intake-map {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .intake-endpoints {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .intake-join {
+    height: 1.7rem;
+  }
+
+  .intake-join::before {
+    inset: 0 25% 50%;
+    border: 1px solid var(--control);
+    border-top: 0;
+    border-radius: 0 0 0.4rem 0.4rem;
+  }
+
+  .intake-join::after {
+    inset: 50% auto 0 50%;
+    border-top: 0;
+    border-left: 1px solid var(--control);
+  }
+
+  .intake-join--out {
+    transform: rotate(180deg);
+  }
+
+  .intake-core > p {
+    position: static;
+    margin-top: 0.5rem;
+  }
+}
+
+@media (max-width: 33rem) {
+  .landing-nav-link {
+    display: none;
+  }
+
+  .landing-actions > a {
+    width: 100%;
+  }
+
+  .intake-lane {
+    min-height: 6rem;
+    grid-template-columns: minmax(0, 1fr);
+    align-content: start;
+    gap: 0.45rem;
+  }
+
+  .intake-lane-icon {
+    width: 1.75rem;
+    height: 1.75rem;
+  }
+
+  .intake-lane-icon svg {
+    width: 1rem;
+    height: 1rem;
+  }
+}

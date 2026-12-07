@@ -1,16 +1,11 @@
-import { ArrowDown, ArrowUpRight, ClipboardCheck, Link2, UsersRound } from "lucide-react";
+import { ArrowDown, ArrowUpRight, BriefcaseBusiness, CalendarDays, ClipboardCheck, FileText, Link2, Send } from "lucide-react";
 import { Link } from "react-router";
 import { useAuth } from "../../auth/AuthProvider";
 import { portalPath } from "../../auth/portal";
 import { pilotContact } from "../../lib/deployment";
 import { buttonClasses } from "../../ui/Button";
 import { Logo } from "../../ui/Logo";
-
-const steps = [
-  { icon: Link2, title: "Разошлите одну ссылку", text: "Опубликуйте вакансию с требованиями и вилкой. Поделитесь ссылкой в тех каналах, где уже ищете кандидатов." },
-  { icon: ClipboardCheck, title: "Соберите отклики и результаты", text: "Если кандидат подтвердит грейд тестом и откроет профиль работодателям, вы увидите грейд и балл в отклике." },
-  { icon: UsersRound, title: "Пригласите на интервью", text: "Откройте отклики по нужной вакансии, оцените профиль и согласуйте встречу в кабинете." },
-];
+import "./landing.css";
 
 export function Landing() {
   const auth = useAuth();
@@ -23,81 +18,82 @@ export function Landing() {
       <header className="landing-wrap landing-header">
         <Logo />
         <nav aria-label="Основная навигация">
-          <a className="landing-nav-extra" href="#workflow">Как работает</a>
+          <a className="landing-nav-link" href="#workflow">Как работает</a>
           <Link to={home ?? "/login"} className={buttonClasses("secondary", "sm")}>
             {home ? "В кабинет" : "Войти"}
           </Link>
         </nav>
       </header>
 
-      <main id="content">
-        <section className="landing-wrap landing-hero" aria-labelledby="hero">
+      <main className="landing-wrap">
+        <section className="landing-hero" aria-labelledby="landing-title">
+          <h1 id="landing-title">Найм джуна начинается с отклика</h1>
+          <p>Соберите отклики на одну вакансию и узнайте, кто подтвердил грейд тестом.</p>
+          <div className="landing-actions">
+            <a href="#pilot" className={buttonClasses("primary", "lg")}>
+              Обсудить пилот <ArrowDown className="size-4" aria-hidden />
+            </a>
+            <Link to={candidate} className={buttonClasses("secondary", "lg")}>Я ищу работу</Link>
+          </div>
+        </section>
+
+        <section id="workflow" className="intake" aria-labelledby="workflow-title">
+          <h2 id="workflow-title">Как проходит отбор</h2>
+          <div className="intake-map">
+            <div className="intake-endpoints">
+              <Lane role="Компания" action="Публикует вакансию" icon={BriefcaseBusiness} />
+              <Lane role="Кандидат" action="Открывает ссылку" icon={Link2} />
+            </div>
+            <span className="intake-join" aria-hidden />
+            <div className="intake-core">
+              <div className="intake-ticket">
+                <Send size={21} aria-hidden />
+                <h3>Отклик на вакансию</h3>
+              </div>
+              <p><ClipboardCheck size={16} aria-hidden /> Тест на грейд по желанию</p>
+            </div>
+            <span className="intake-join intake-join--out" aria-hidden />
+            <div className="intake-endpoints">
+              <Lane role="Компания" action="Выбирает, кого пригласить" icon={CalendarDays} />
+              <Lane role="Кандидат" action="Следит за статусом" icon={FileText} />
+            </div>
+          </div>
+          <p className="intake-note">Подтверждённый грейд и балл видны в отклике, если кандидат открыл профиль работодателям.</p>
+        </section>
+
+        <section id="pilot" className="landing-pilot" aria-labelledby="pilot-title">
           <div>
-            <p className="landing-audience">Для IT-команд, которые нанимают стажёров и джунов</p>
-            <h1 id="hero">Кого пригласить на интервью?</h1>
-            <p className="landing-description">
-              Соберите отклики на одну вакансию и посмотрите, кто уже подтвердил грейд тестом.
-            </p>
-            <div className="landing-actions">
-              <a href="#pilot" className={buttonClasses("primary", "lg")}>
-                Пилот для компании <ArrowDown className="size-4" aria-hidden />
-              </a>
-              <Link to={candidate} className="landing-text-link">Я ищу работу</Link>
-            </div>
+            <h2 id="pilot-title">Платный пилот на одну вакансию</h2>
+            <p>Поможем настроить вакансию и провести первый отбор. Согласуем объём и стоимость до старта.</p>
           </div>
-
-          <figure className="landing-workflow" aria-labelledby="workflow-preview">
-            <figcaption id="workflow-preview">Путь отклика</figcaption>
-            <ol>
-              {steps.map(({ icon: Icon, ...step }, i) => (
-                <li key={step.title}>
-                  <span className="landing-workflow-icon"><Icon size={22} aria-hidden /></span>
-                  <div>
-                    <span>{["Вакансия", "Тест на грейд", "Собеседование"][i]}</span>
-                    <strong>{["Ссылка для кандидатов", "Результат в отклике", "Приглашение из кабинета"][i]}</strong>
-                  </div>
-                </li>
-              ))}
-            </ol>
-          </figure>
-        </section>
-
-        <section className="landing-wrap landing-steps" aria-labelledby="workflow">
-          <h2 id="workflow">От вакансии до интервью</h2>
-          <ol>
-            {steps.map(({ title, text }, i) => (
-              <li key={title}>
-                <span className="landing-step-number" aria-hidden>{i + 1}</span>
-                <h3>{title}</h3>
-                <p>{text}</p>
-              </li>
-            ))}
-          </ol>
-        </section>
-
-        <section className="landing-wrap landing-pilot" aria-labelledby="pilot">
-          <div className="landing-pilot-panel">
-            <div>
-              <h2 id="pilot">Платный пилот на одну вакансию</h2>
-              <p>Поможем настроить вакансию и пройти первый отбор. Согласуем объём и стоимость до старта.</p>
-            </div>
-            {pilotContact ? (
-              <a href={pilotContact} className={buttonClasses("primary", "lg")}>
-                Написать о пилоте <ArrowUpRight className="size-4" aria-hidden />
-              </a>
-            ) : (
-              <Link to={company} className={buttonClasses("primary", "lg")}>
-                {auth.user?.role === "employer" ? "Открыть кабинет компании" : "Создать аккаунт компании"}
-              </Link>
-            )}
-          </div>
+          {pilotContact ? (
+            <a href={pilotContact} className={buttonClasses("primary", "lg")}>
+              Написать о пилоте <ArrowUpRight className="size-4" aria-hidden />
+            </a>
+          ) : (
+            <Link to={company} className={buttonClasses("primary", "lg")}>
+              {auth.user?.role === "employer" ? "Открыть кабинет компании" : "Создать аккаунт компании"}
+            </Link>
+          )}
         </section>
       </main>
 
       <footer className="landing-wrap landing-footer">
-        <strong>IT Match</strong>
+        <span>IT Match</span>
         <p>Контакты кандидата открываются после отклика или принятия приглашения.</p>
       </footer>
+    </div>
+  );
+}
+
+function Lane({ role, action, icon: Icon }: { role: "Компания" | "Кандидат"; action: string; icon: typeof Link2 }) {
+  return (
+    <div className={role === "Компания" ? "intake-lane" : "intake-lane intake-lane--candidate"}>
+      <span className="intake-lane-icon"><Icon size={19} aria-hidden /></span>
+      <div>
+        <span className="intake-lane-role">{role}</span>
+        <p>{action}</p>
+      </div>
     </div>
   );
 }

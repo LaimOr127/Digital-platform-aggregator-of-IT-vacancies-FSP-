@@ -13,8 +13,8 @@ import { Eye, EyeOff } from "lucide-react";
 import { cn } from "../lib/cn";
 
 const control =
-  "w-full rounded-lg border border-line bg-surface-2 px-3 text-sm text-fg placeholder:text-muted/70 " +
-  "transition-colors hover:border-muted/50 focus:border-accent focus:outline-none aria-invalid:border-danger aria-invalid:focus:border-danger";
+  "w-full rounded-lg border border-control bg-bg px-3 text-sm text-fg placeholder:text-muted " +
+  "transition-colors hover:border-muted focus:border-accent focus:outline-none focus:ring-1 focus:ring-accent aria-invalid:border-danger aria-invalid:focus:border-danger aria-invalid:focus:ring-danger";
 
 type FieldProps = {
   label: string;
@@ -49,7 +49,7 @@ export function Field({ label, error, hint, className, children }: FieldProps) {
 }
 
 export function Input({ className, ...rest }: InputHTMLAttributes<HTMLInputElement>) {
-  return <input className={cn(control, "h-10", className)} {...rest} />;
+  return <input className={cn(control, "h-11", className)} {...rest} />;
 }
 
 /** Пароль с кнопкой «показать / скрыть». */
@@ -79,7 +79,7 @@ export function MoneyInput({ className, ...rest }: InputHTMLAttributes<HTMLInput
         inputMode="numeric"
         min={0}
         step={5000}
-        className={cn(control, "tabular h-10 pr-12", className)}
+        className={cn(control, "tabular h-11 pr-12", className)}
         {...rest}
       />
       <span aria-hidden className="pointer-events-none absolute inset-y-0 right-3 flex items-center text-sm text-muted">
@@ -100,7 +100,7 @@ type SelectProps = SelectHTMLAttributes<HTMLSelectElement> & {
 
 export function Select({ options, placeholder, className, ...rest }: SelectProps) {
   return (
-    <select className={cn(control, "h-10 appearance-none", className)} {...rest}>
+    <select className={cn(control, "h-11", className)} {...rest}>
       {placeholder !== undefined && <option value="">{placeholder}</option>}
       {options.map((o) => (
         <option key={o.value} value={o.value}>
@@ -119,7 +119,7 @@ export function Switch({ label, description, className, ...rest }: SwitchProps) 
       <input type="checkbox" className="peer sr-only" {...rest} />
       <span
         aria-hidden
-        className="relative mt-0.5 h-5 w-9 shrink-0 rounded-full bg-line transition-colors peer-checked:bg-accent peer-focus-visible:outline-2 peer-focus-visible:outline-accent after:absolute after:left-0.5 after:top-0.5 after:size-4 after:rounded-full after:bg-fg after:transition-transform peer-checked:after:translate-x-4"
+        className="relative mt-0.5 h-5 w-9 shrink-0 rounded-full bg-control transition-colors peer-checked:bg-accent peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-accent after:absolute after:left-0.5 after:top-0.5 after:size-4 after:rounded-full after:bg-bg after:transition-transform peer-checked:after:translate-x-4"
       />
       <span className="flex flex-col">
         <span className="text-sm font-medium">{label}</span>
