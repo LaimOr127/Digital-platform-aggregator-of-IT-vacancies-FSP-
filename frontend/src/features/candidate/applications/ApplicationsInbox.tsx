@@ -88,9 +88,10 @@ function Row({ item, onAccept, onDecline, onWithdraw }: RowProps) {
   const t = useScreenCopy();
   const open = item.status === "sent" || item.status === "viewed";
   const left = open ? daysLeft(item.expires_at) : null;
-  const answerDate = item.direction === "response" && (item.status === "accepted" || item.status === "declined")
-    ? item.responded_at
-    : null;
+  const hasAnswer = item.direction === "response" && (
+    (item.status === "accepted" && (item.responded_at || item.contact_method)) ||
+    (item.status === "declined" && (item.responded_at || item.decline_reason))
+  );
   return (
     <article className="rounded-2xl border border-line bg-surface p-5">
       <div className="flex items-start justify-between gap-3">
@@ -103,8 +104,8 @@ function Row({ item, onAccept, onDecline, onWithdraw }: RowProps) {
           </p>
         </div>
         <span className="shrink-0">
-          <Badge tone={answerDate ? "neutral" : applicationTone[item.status]}>
-            {answerDate ? t("Ответ получен") : labels.applicationStatus[item.status]}
+          <Badge tone={hasAnswer ? "neutral" : applicationTone[item.status]}>
+            {hasAnswer ? t("Ответ получен") : labels.applicationStatus[item.status]}
           </Badge>
         </span>
       </div>
@@ -130,7 +131,7 @@ function Row({ item, onAccept, onDecline, onWithdraw }: RowProps) {
       {item.direction === "invitation" && item.decline_reason && (
         <p className="mt-2 text-sm text-muted">{t("Причина отказа:") + " "}{item.decline_reason}</p>
       )}
-      {answerDate && <CompanyAnswer item={item} date={answerDate} />}
+      {hasAnswer && <CompanyAnswer item={item} />}
       {open && (
         <div className="mt-4 flex flex-wrap gap-2 border-t border-line pt-4">
           {item.direction === "invitation" ? (
@@ -156,7 +157,7 @@ function Row({ item, onAccept, onDecline, onWithdraw }: RowProps) {
   );
 }
 
-function CompanyAnswer({ item, date }: { item: Application; date: string }) {
+function CompanyAnswer({ item }: { item: Application }) {
   const { labels, formatDate } = useFormats();
   const t = useScreenCopy();
   const summary = useRef<HTMLElement>(null);
@@ -164,7 +165,7 @@ function CompanyAnswer({ item, date }: { item: Application; date: string }) {
 
   return (
     <details className="mt-3" onToggle={(event) => {
-      if (event.currentTarget.open) confirmation.report(item.id);
+      if (event.currentTarget.open && item.responded_at) confirmation.report(item.id);
     }}>
       <summary ref={summary} className="w-fit cursor-pointer rounded-lg px-2 py-2 text-sm font-medium text-accent">
         {t("Ответ компании")}
@@ -172,7 +173,7 @@ function CompanyAnswer({ item, date }: { item: Application; date: string }) {
       <div className="mt-2 space-y-2 rounded-xl border border-line bg-surface-2 px-4 py-3 text-sm">
         <p>
           <Badge tone={applicationTone[item.status]}>{labels.applicationStatus[item.status]}</Badge>
-          <span className="ml-2 text-muted">{formatDate(date)}</span>
+          {item.responded_at && <span className="ml-2 text-muted">{formatDate(item.responded_at)}</span>}
         </p>
         {item.status === "accepted" && item.contact_method && (
           <p className="break-words">{t("Как связаться:") + " "}{item.contact_method}</p>

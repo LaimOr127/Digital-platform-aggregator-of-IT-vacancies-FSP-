@@ -185,7 +185,49 @@ describe("candidate contact flow", () => {
     expect(attempts).toBe(2);
   });
 
-  it("offers no reply disclosure for pending responses or rows without a response date", async () => {
+  it("discloses historical reply contents without recording the onboarding action", async () => {
+    session.set(`h.${btoa(JSON.stringify({ sub: "candidate-owner" }))}.s`);
+    const fetchMock = serveRoutes({
+      "/candidate/applications": () => json({
+        items: [
+          { ...answeredResponse, responded_at: null },
+          {
+            ...answeredResponse,
+            id: "b2",
+            title: "Исторический отказ",
+            status: "declined",
+            responded_at: null,
+            contact_method: null,
+            decline_reason: "Вакансия закрыта",
+          },
+        ],
+        next_cursor: null,
+      }),
+    });
+    renderWithApp(<ApplicationsInbox direction="response" />);
+    const replies = await screen.findAllByText("Ответ компании");
+    const user = userEvent.setup();
+    for (const [index, { content, status }] of [
+      { content: "Как связаться: example@example.org", status: "Принято" },
+      { content: "Причина отказа: Вакансия закрыта", status: "Отклонено" },
+    ].entries()) {
+      const reply = replies[index];
+      const details = reply.closest("details")!;
+      const panel = within(details);
+      expect(panel.getByText(content)).not.toBeVisible();
+      const toggled = new Promise<void>((resolve) => {
+        details.addEventListener("toggle", () => resolve(), { once: true });
+      });
+      await user.click(reply);
+      await toggled;
+      expect(panel.getByText(content)).toBeVisible();
+      expect(panel.getByText(status)).toBeVisible();
+      expect(reply).toHaveFocus();
+    }
+    expect(bodyOf(fetchMock, "/account/onboarding/actions")).toBeNull();
+  });
+
+  it("offers no reply disclosure for pending responses or rows without a date or reply contents", async () => {
     session.set(`h.${btoa(JSON.stringify({ sub: "candidate-owner" }))}.s`);
     const fetchMock = serveRoutes({
       "/candidate/applications": () => json({
