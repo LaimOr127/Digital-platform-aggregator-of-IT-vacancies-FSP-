@@ -1,5 +1,8 @@
 // Вакансии для самостоятельного отклика: дополнение к приглашениям, по соответствию профилю.
 import { useScreenCopy } from "../../../i18n/useScreenCopy";
+import { useLocale } from "../../../i18n/LocaleProvider";
+import { VacancyRecruiterContacts } from "../../commercial/VacancyRecruiterContacts";
+import { commercialCopy } from "../../commercial/copy";
 import { Briefcase, Building2, Flag, Send } from "lucide-react";
 import { useState } from "react";
 import { Link, useParams } from "react-router";
@@ -46,8 +49,8 @@ function VacancyBoardContent({ vacancyId }: { vacancyId?: string }) {
       ) : (
         <VacancyList onRespond={setResponding} onComplain={setComplaining} />
       )}
-      <RespondDialog key={responding?.id ?? "none"} vacancy={responding} onClose={() => setResponding(null)} />
-      <ComplaintDialog key={complaining?.id ?? "none"} vacancy={complaining} onClose={() => setComplaining(null)} />
+      <RespondDialog key={`response:${responding?.id ?? "none"}`} vacancy={responding} onClose={() => setResponding(null)} />
+      <ComplaintDialog key={`complaint:${complaining?.id ?? "none"}`} vacancy={complaining} onClose={() => setComplaining(null)} />
     </>
   );
 }
@@ -66,6 +69,7 @@ function UnavailableVacancy() {
 
 function VacancyDetail({ id, onRespond, onComplain }: { id: string } & VacancyActions) {
   const t = useScreenCopy();
+  const { locale } = useLocale();
   const query = useVacancy(id);
   if (query.error instanceof ApiError && query.error.status === 404) return <UnavailableVacancy />;
   return (
@@ -79,7 +83,10 @@ function VacancyDetail({ id, onRespond, onComplain }: { id: string } & VacancyAc
           <Button variant="secondary" onClick={() => query.refetch()} loading={query.isFetching}>{t("Повторить")}</Button>
         </div>
       ) : query.data ? (
-        <VacancyRow vacancy={query.data} onRespond={onRespond} onComplain={onComplain} showDescription />
+        <>
+          <VacancyRow vacancy={query.data} onRespond={onRespond} onComplain={onComplain} showDescription />
+          <VacancyRecruiterContacts key={id} vacancyId={id} locale={locale} />
+        </>
       ) : <LoadingBlock />}
     </div>
   );
@@ -135,6 +142,7 @@ function VacancyList({ onRespond, onComplain }: VacancyActions) {
 type RowProps = { vacancy: BoardVacancy; showDescription?: boolean } & VacancyActions;
 
 function VacancyRow({ vacancy: v, showDescription, onRespond, onComplain }: RowProps) {
+  const { locale } = useLocale();
   const { labels } = useFormats();
   const t = useScreenCopy();
   const canTest = showDescription && (
@@ -176,6 +184,7 @@ function VacancyRow({ vacancy: v, showDescription, onRespond, onComplain }: RowP
         </div>
       )}
       <div className="flex flex-wrap items-center gap-2 border-t border-line pt-3">
+        {!showDescription && <Link to={vacancyPath(v.id)} className={buttonClasses("secondary", "sm")}>{commercialCopy[locale].detailsContacts}</Link>}
         {!v.application_status && (
           <Button size="sm" onClick={() => onRespond(v)} disabled={Boolean(v.respond_blocked)} title={v.respond_blocked ?? undefined}>
             <Send className="size-3.5" aria-hidden />
