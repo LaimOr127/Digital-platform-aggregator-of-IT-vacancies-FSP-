@@ -4,6 +4,7 @@ from fastapi import APIRouter
 
 from app.api.v1 import (
     account,
+    account_experience,
     admin,
     admin_ai,
     ai_assist,
@@ -31,6 +32,7 @@ for module in (
     health,
     auth,
     account,
+    account_experience,
     candidate,
     assessment,
     ai_assist,
