@@ -1,6 +1,7 @@
 // Приватность: что из анонимной карточки видит работодатель. Сохраняется сразу.
 import type { Profile } from "../../api/types";
 import { useAuth } from "../../auth/AuthProvider";
+import { fspEnabled } from "../../lib/deployment";
 import { formatDate } from "../../lib/format";
 import { Card, CardTitle } from "../../ui/Card";
 import { Switch } from "../../ui/form";
@@ -22,7 +23,7 @@ export function PrivacyCard({ profile }: { profile: Profile }) {
       <CardTitle>Что видит работодатель</CardTitle>
       <p className="mt-1 text-sm text-muted">Имя и контакты — только после того, как вы примете приглашение или откликнетесь.</p>
       <div className="mt-4 flex flex-col gap-4">
-        {OPTIONS.map((o) => (
+        {OPTIONS.filter((o) => fspEnabled || o.field !== "show_fsp").map((o) => (
           <Switch
             key={o.field}
             label={o.label}

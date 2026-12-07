@@ -92,7 +92,8 @@ export const authApi = {
   registerCandidate: (body: CandidateRegisterIn) => api<Accepted>("POST", "/auth/register/candidate", { body }),
   registerEmployer: (body: EmployerRegisterIn) => api<Accepted>("POST", "/auth/register/employer", { body }),
   verifyEmail: (token: string) => api<void>("POST", "/auth/verify-email", { body: { token } }),
-  resendVerification: (email: string) => api<Accepted>("POST", "/auth/verify-email/resend", { body: { email } }),
+  resendVerification: (email: string, vacancyId?: string) =>
+    api<Accepted>("POST", "/auth/verify-email/resend", { body: { email, vacancy_id: vacancyId } }),
   forgotPassword: (email: string) => api<Accepted>("POST", "/auth/password/forgot", { body: { email } }),
   resetPassword: (token: string, password: string) =>
     api<void>("POST", "/auth/password/reset", { body: { token, password } }),
@@ -245,7 +246,7 @@ type ApplicationQuery = { direction?: ApplicationDirection; status?: Application
 /** Выход на контакт: приглашения компании и отклики кандидатов. */
 export const applicationsApi = {
   invite: (body: InvitationInput) => api<EmployerApplication>("POST", "/employer/applications", { body }),
-  list: (query: ApplicationQuery, cursor: string | undefined) =>
+  list: (query: ApplicationQuery & { vacancy_id?: string }, cursor: string | undefined) =>
     api<Page<EmployerApplication>>("GET", "/employer/applications", { query: { ...query, cursor, limit: 20 } }),
   accept: (id: string, contactMethod: string) =>
     api<EmployerApplication>("POST", interviewUrl("/employer/applications", id, "/accept"), {
@@ -266,6 +267,7 @@ export const myApplicationsApi = {
   withdraw: (id: string) => api<Application>("POST", interviewUrl("/candidate/applications", id, "/withdraw")),
   vacancies: (filters: BoardFilters, cursor: string | undefined) =>
     api<Page<BoardVacancy>>("GET", "/candidate/vacancies", { query: { ...filters, cursor, limit: 20 } }),
+  vacancy: (id: string) => api<BoardVacancy>("GET", interviewUrl("/candidate/vacancies", id, "")),
   respond: (vacancyId: string, message: string) =>
     api<Application>("POST", interviewUrl("/candidate/vacancies", vacancyId, "/respond"), { body: { message } }),
   /** жалоба на вакансию — её увидит модератор */

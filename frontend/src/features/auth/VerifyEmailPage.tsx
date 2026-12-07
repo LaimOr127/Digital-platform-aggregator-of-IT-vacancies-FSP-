@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { authApi } from "../../api/endpoints";
 import { errorMessage } from "../../api/errors";
 import { forgetLinkToken, readLinkToken } from "../../lib/linkToken";
+import { requestedVacancy, vacancyPath, withNext } from "../../lib/vacancyLink";
 import { Button } from "../../ui/Button";
 import { AuthLayout } from "./AuthLayout";
 import { StatusPanel } from "./StatusPanel";
@@ -14,6 +15,10 @@ const RETRY = "Войдите с email и паролем — на экране �
  * открывающие ссылки сами, не подтвердят чужой аккаунт. */
 export default function VerifyEmailPage() {
   const [token] = useState(() => readLinkToken());
+  const [vacancy] = useState(() => {
+    const id = new URLSearchParams(window.location.hash.slice(1)).get("vacancy");
+    return id ? requestedVacancy(vacancyPath(id)) : null;
+  });
   useEffect(forgetLinkToken, []);
   const verify = useMutation({ mutationFn: authApi.verifyEmail });
 
@@ -25,12 +30,12 @@ export default function VerifyEmailPage() {
         </StatusPanel>
       )}
       {token && verify.isSuccess && (
-        <StatusPanel ok title="Почта подтверждена" action={{ to: "/login", label: "Войти" }}>
+        <StatusPanel ok title="Почта подтверждена" action={{ to: withNext("/login", vacancy), label: "Войти" }}>
           Теперь можно войти в аккаунт с вашим email и паролем.
         </StatusPanel>
       )}
       {token && verify.isError && (
-        <StatusPanel ok={false} title="Не удалось подтвердить" action={{ to: "/login", label: "Ко входу" }}>
+        <StatusPanel ok={false} title="Не удалось подтвердить" action={{ to: withNext("/login", vacancy), label: "Ко входу" }}>
           {errorMessage(verify.error)}. {RETRY}
         </StatusPanel>
       )}

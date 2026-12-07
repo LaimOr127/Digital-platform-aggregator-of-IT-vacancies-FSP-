@@ -1,6 +1,7 @@
 // Путь роста: каких навыков не хватает до следующего грейда, сколько там платят и что дальше в ФСП.
 import { ArrowRight, BadgeCheck } from "lucide-react";
 import type { Growth, SkillShare } from "../../../api/types";
+import { fspEnabled } from "../../../lib/deployment";
 import { labels } from "../../../lib/format";
 import { Card, CardTitle } from "../../../ui/Card";
 import { compactMoney } from "../../insights/scale";
@@ -26,10 +27,10 @@ export function GrowthCard({ growth }: { growth: Growth }) {
       {growth.strengths.length > 0 && (
         <SkillList title="Что уже есть" hint="ваши навыки, востребованные на этом уровне" skills={growth.strengths} />
       )}
-      <div className="flex gap-3 rounded-xl border border-accent/30 bg-accent/5 p-4 text-sm">
+      {fspEnabled && <div className="flex gap-3 rounded-xl border border-accent/30 bg-accent/5 p-4 text-sm">
         <BadgeCheck className="mt-0.5 size-5 shrink-0 text-accent" aria-hidden />
         <p>{growth.fsp_next}</p>
-      </div>
+      </div>}
     </Card>
   );
 }

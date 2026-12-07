@@ -1,11 +1,12 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { fspApi, passportApi } from "../../../api/endpoints";
 import type { FspStatus } from "../../../api/types";
+import { fspEnabled } from "../../../lib/deployment";
 
 const FSP = ["fsp"] as const;
 const PASSPORT = ["passport"] as const;
 
-export const useFspStatus = () => useQuery({ queryKey: FSP, queryFn: fspApi.status });
+export const useFspStatus = () => useQuery({ queryKey: FSP, queryFn: fspApi.status, enabled: fspEnabled });
 export const usePassport = () => useQuery({ queryKey: PASSPORT, queryFn: passportApi.active });
 
 /** Ответ со статусом ФСП сразу кладём в кэш; уровень подтверждения меняет и профиль. */

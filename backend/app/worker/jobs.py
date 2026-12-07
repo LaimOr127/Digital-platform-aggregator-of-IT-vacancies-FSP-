@@ -170,12 +170,16 @@ class OutboxJob(Job):
 
 
 def build_jobs(
-    settings: Settings, db: Database, client: FspClient, cipher: FieldCipher, notifier: Notifier
+    settings: Settings,
+    db: Database,
+    client: FspClient | None,
+    cipher: FieldCipher,
+    notifier: Notifier,
 ) -> list[Job]:
     sync_every = timedelta(minutes=settings.fsp_sync_interval_minutes)
     return [
         HeartbeatJob(),
-        FspSyncJob(db, client, sync_every),
+        *([FspSyncJob(db, client, sync_every)] if client is not None else []),
         OfferExpiryJob(db),
         OutboxJob(db, cipher, notifier, settings.public_url),
         *([RateLimitPurgeJob(db)] if settings.rate_limit_backend == "postgres" else []),

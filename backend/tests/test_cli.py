@@ -4,6 +4,7 @@ import pytest
 from sqlalchemy import select
 
 from app import cli
+from app.core.config import Settings
 from app.models import AuditLog, User
 from tests.helpers import PASSWORD, login, unique_email
 
@@ -81,3 +82,9 @@ async def test_confirm_email_lets_user_sign_in(monkeypatch, db, client, capsys):
 
 async def _noop() -> None:
     return None
+
+
+async def test_seed_demo_is_disabled_in_production(monkeypatch):
+    monkeypatch.setattr(cli, "get_settings", lambda: Settings(app_env="prod"))
+    with pytest.raises(SystemExit, match="стенде разработки"):
+        await cli.seed_demo(1, 1, 1)

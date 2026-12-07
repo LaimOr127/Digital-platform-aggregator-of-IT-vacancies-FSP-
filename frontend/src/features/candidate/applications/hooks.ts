@@ -1,5 +1,6 @@
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { myApplicationsApi } from "../../../api/endpoints";
+import { ApiError } from "../../../api/errors";
 import { useCursorList } from "../../../api/queries";
 import type { ApplicationDirection, BoardFilters, ComplaintInput } from "../../../api/types";
 
@@ -11,6 +12,12 @@ export const useMyApplications = (direction: ApplicationDirection) =>
 
 export const useVacancyBoard = (filters: BoardFilters) =>
   useCursorList([...BOARD, filters], (cursor) => myApplicationsApi.vacancies(filters, cursor), { keepPrevious: true });
+
+export const useVacancy = (id: string) => useQuery({
+  queryKey: [...BOARD, id],
+  queryFn: () => myApplicationsApi.vacancy(id),
+  retry: (attempt, error) => attempt < 1 && !(error instanceof ApiError && error.status === 404),
+});
 
 /** Ответ или отклик меняет и список обращений, и отметки в ленте вакансий. */
 function useMineMutation<A>(fn: (arg: A) => Promise<unknown>) {

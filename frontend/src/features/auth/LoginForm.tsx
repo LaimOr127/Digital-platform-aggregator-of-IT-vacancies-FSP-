@@ -16,13 +16,16 @@ import { loginSchema, type LoginForm as Values } from "./schemas";
 
 /** После входа AuthPage сам перенаправит в кабинет (с учётом ?next=).
  * Администратору сервер вместо токенов возвращает вызов второго фактора. */
-export function LoginForm() {
+export function LoginForm({ vacancyId }: { vacancyId?: string }) {
   const [challenge, setChallenge] = useState<MfaChallenge | null>(null);
   if (challenge) return <MfaStep challenge={challenge} onRestart={() => setChallenge(null)} />;
-  return <PasswordStep onChallenge={setChallenge} />;
+  return <PasswordStep onChallenge={setChallenge} vacancyId={vacancyId} />;
 }
 
-function PasswordStep({ onChallenge }: { onChallenge: (challenge: MfaChallenge) => void }) {
+function PasswordStep({ onChallenge, vacancyId }: {
+  onChallenge: (challenge: MfaChallenge) => void;
+  vacancyId?: string;
+}) {
   const { signIn } = useAuth();
   const [formError, setFormError] = useState<string | null>(null);
   // пароль верный, но почта не подтверждена: предлагаем отправить письмо ещё раз
@@ -49,7 +52,7 @@ function PasswordStep({ onChallenge }: { onChallenge: (challenge: MfaChallenge) 
       {unverified && (
         <div className="flex flex-col gap-3">
           <Alert tone="warn">Подтвердите почту: откройте ссылку из письма, которое пришло после регистрации.</Alert>
-          <ResendButton email={unverified} />
+          <ResendButton email={unverified} vacancyId={vacancyId} />
         </div>
       )}
       <Field label="Email" error={errors.email?.message}>

@@ -3,6 +3,7 @@
 import ssl
 from typing import ClassVar
 
+import pytest
 from pydantic import SecretStr
 
 from app.core.config import Settings
@@ -51,11 +52,19 @@ async def test_prod_smtp_uses_tls_and_login(monkeypatch):
     monkeypatch.setattr("app.integrations.notifier.smtplib.SMTP", FakeSmtp)
     FakeSmtp.instances.clear()
     settings = Settings(
+        app_env="prod",
+        public_url="https://example.org",
         smtp_host="smtp.example.org",
         smtp_port=587,
         smtp_user="mailer",
         smtp_password=SecretStr("p" * 20),
         smtp_starttls=True,
+        smtp_from="IT Match <mailer@example.org>",
     )
     await SmtpNotifier(settings).send(Email("a@example.org", "s", "b"))
     assert FakeSmtp.instances[0].calls == ["starttls", "login:mailer:20", "quit"]
+
+
+def test_prod_smtp_rejects_local_defaults():
+    with pytest.raises(RuntimeError, match="SMTP_HOST"):
+        SmtpNotifier(Settings(app_env="prod"))

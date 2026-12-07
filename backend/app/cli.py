@@ -81,10 +81,10 @@ def _print_enrollment(code: str) -> None:
     )
 
 
-async def seed_demo(count: int, companies: int, vacancies_each: int, stand: bool = False) -> None:
+async def seed_demo(count: int, companies: int, vacancies_each: int) -> None:
     settings = get_settings()
-    if settings.is_prod and not stand:
-        sys.exit("в prod демо-данные заливаются только явно: --stand (make seed-demo STAND=1)")
+    if settings.is_prod:
+        sys.exit("демо-данные доступны только на стенде разработки")
     if not 0 <= count <= 20_000 or not 0 <= companies <= 200 or not 0 <= vacancies_each <= 50:
         sys.exit("лимиты: --candidates до 20000, --companies до 200, --vacancies до 50")
     # пароль демо-входов: DEMO_PASSWORD (оператор передаёт его жюри сам, не в репозитории) или
@@ -135,14 +135,13 @@ def main() -> None:
     reset.add_argument("--email", required=True)
     confirm = sub.add_parser("confirm-email", help="подтвердить почту пользователя вручную")
     confirm.add_argument("--email", required=True)
-    demo = sub.add_parser("seed-demo", help="демо-данные: dev; на стенде жюри — с --stand")
+    demo = sub.add_parser("seed-demo", help="демо-данные для локальной разработки")
     demo.add_argument("--candidates", type=int, default=500)
     demo.add_argument("--companies", type=int, default=6)
     demo.add_argument("--vacancies", type=int, default=8, help="вакансий у каждой компании")
-    demo.add_argument("--stand", action="store_true", help="разрешить на prod-стенде для жюри")
     args = parser.parse_args()
     if args.command == "seed-demo":
-        asyncio.run(seed_demo(args.candidates, args.companies, args.vacancies, args.stand))
+        asyncio.run(seed_demo(args.candidates, args.companies, args.vacancies))
         return
     email = _validate_email(args.email)
     if args.command == "create-admin":

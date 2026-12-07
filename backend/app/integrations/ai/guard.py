@@ -62,6 +62,9 @@ async def ensure_public(url: str, allow_private: bool) -> None:
     Имя не резолвится — проверять нечего (запрос и так не уйдёт)."""
     parts = urlsplit(url)
     host = parts.hostname or ""
+    # Некоторые системные резолверы принимают нестандартные числовые IPv4-адреса.
+    if host.isdecimal():
+        raise UnsafeUrlError(_INTERNAL)
     try:
         infos = await asyncio.get_running_loop().getaddrinfo(host, parts.port or 443)
     except socket.gaierror:

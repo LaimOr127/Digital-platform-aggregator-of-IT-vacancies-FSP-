@@ -52,6 +52,7 @@ describe("employer contact flow", () => {
   it("answers a response with a contact and reveals candidate contacts", async () => {
     const fetchMock = serveRoutes({
       "/employer/applications": () => json({ items: [response], next_cursor: null }),
+      "/employer/vacancies": () => json({ items: [vacancy], next_cursor: null }),
       "/employer/applications/r1/accept": () => json({ ...response, status: "accepted" }),
       "/employer/applications/r1/contacts": () => json({ full_name: "Анна", phone: null, telegram: "@anna", email: null }),
     });
@@ -66,6 +67,35 @@ describe("employer contact flow", () => {
     await userEvent.click(within(dialog).getByRole("button", { name: "Отправить" }));
     expect(await screen.findByText("Кандидат получит ваш контакт")).toBeInTheDocument();
     expect(bodyOf(fetchMock, "/employer/applications/r1/accept")).toEqual({ contact_method: "hr@naim.ru" });
+  });
+
+  it("filters responses by vacancy and shows the confirmed test separately from the vacancy grade", async () => {
+    const fetchMock = serveRoutes({
+      "/employer/vacancies": () => json({ items: [vacancy], next_cursor: null }),
+      "/employer/applications": () =>
+        json({
+          items: [
+            { ...response, candidate: { ...card, category: { title: "Backend · Junior" }, assessment_score: 84 } },
+            { ...response, id: "r2", candidate: { ...card, assessment_score: null } },
+            { ...response, id: "r3" },
+          ],
+          next_cursor: null,
+        }),
+    });
+    const user = userEvent.setup();
+    renderWithApp(<ApplicationsPage />);
+    await user.click(screen.getByRole("radio", { name: "Отклики" }));
+    await screen.findByRole("option", { name: "Backend-разработчик" });
+    await user.selectOptions(screen.getByRole("combobox", { name: "Вакансия" }), "v1");
+    expect(await screen.findByText("Подтверждённый тест: Backend · Junior · 84 из 100")).toBeInTheDocument();
+    expect(screen.getByText("Подтверждённого результата теста пока нет.")).toBeInTheDocument();
+    expect(screen.getByText("Кандидат скрыл профиль из каталога")).toBeInTheDocument();
+    const requests = fetchMock.mock.calls.map(([url]) => new URL(url, "https://test.invalid"));
+    expect(requests.some(({ pathname, searchParams }) =>
+      pathname.endsWith("/employer/applications") &&
+      searchParams.get("direction") === "response" &&
+      searchParams.get("vacancy_id") === "v1",
+    )).toBe(true);
   });
 
   it("prefills the invitation from the vacancy and company contacts", async () => {

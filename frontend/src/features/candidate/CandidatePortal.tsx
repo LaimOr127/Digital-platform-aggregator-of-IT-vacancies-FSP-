@@ -1,6 +1,7 @@
 import { Route, Routes } from "react-router";
 import { candidateApi } from "../../api/endpoints";
 import { useNews } from "../../lib/news";
+import { fspEnabled } from "../../lib/deployment";
 import { AppShell, type NavItem } from "../../ui/AppShell";
 import { ApplicationsInbox } from "./applications/ApplicationsInbox";
 import { VacancyBoard } from "./applications/VacancyBoard";
@@ -26,7 +27,11 @@ function nav(news: Record<string, boolean>): NavItem[] {
     {
       to: "/app",
       label: "Профиль",
-      children: [item("/app", "Основная информация", true), item("/app/assessment", "Грейд"), item("/app/fsp", "ФСП")],
+      children: [
+        item("/app", "Основная информация", true),
+        item("/app/assessment", "Грейд"),
+        ...(fspEnabled ? [item("/app/fsp", "ФСП")] : []),
+      ],
     },
     {
       to: "/app/vacancies",
@@ -52,8 +57,8 @@ export default function CandidatePortal() {
         <Route path="assessment" element={<AssessmentPage />} />
         <Route path="applications" element={<ApplicationsInbox direction="invitation" />} />
         <Route path="responses" element={<ApplicationsInbox direction="response" />} />
-        <Route path="vacancies" element={<VacancyBoard />} />
-        <Route path="fsp" element={<FspPage />} />
+        <Route path="vacancies/:vacancyId?" element={<VacancyBoard />} />
+        {fspEnabled && <Route path="fsp" element={<FspPage />} />}
         <Route path="insights" element={<InsightsPage />} />
         <Route path="interviews" element={<InterviewsInbox />} />
         <Route path="offers" element={<OffersInbox />} />

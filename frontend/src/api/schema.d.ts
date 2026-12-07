@@ -2245,6 +2245,8 @@ export interface components {
             email: string;
             /** Full Name */
             full_name: string;
+            /** Vacancy Id */
+            vacancy_id?: string | null;
         };
         /** CandidateSeenIn */
         CandidateSeenIn: {
@@ -4008,6 +4010,16 @@ export interface components {
             /** Skills */
             skills?: string[] | null;
         };
+        /** VerificationEmailIn */
+        VerificationEmailIn: {
+            /**
+             * Email
+             * Format: email
+             */
+            email: string;
+            /** Vacancy Id */
+            vacancy_id?: string | null;
+        };
         /**
          * VerificationTier
          * @enum {string}
@@ -4995,7 +5007,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["EmailIn"];
+                "application/json": components["schemas"]["VerificationEmailIn"];
             };
         };
         responses: {
@@ -7203,6 +7215,7 @@ export interface operations {
             query?: {
                 direction?: components["schemas"]["ApplicationDirection"] | null;
                 status?: components["schemas"]["ApplicationStatus"] | null;
+                vacancy_id?: string | null;
                 cursor?: string | null;
                 limit?: number;
             };

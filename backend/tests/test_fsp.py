@@ -3,11 +3,12 @@
 from datetime import UTC, datetime, timedelta
 
 import pytest
-from httpx import AsyncClient
+from httpx import ASGITransport, AsyncClient
 from sqlalchemy import update
 
 from app.core.errors import ServiceUnavailableError
-from app.db.session import set_rls_context
+from app.db.session import get_database, set_rls_context
+from app.main import create_app
 from app.models import FspVerification
 from tests.fake_fsp import CODE, result
 from tests.helpers import bearer, link_fsp, register_candidate, register_employer
@@ -16,6 +17,20 @@ FSP = "/api/v1/candidate/fsp"
 
 
 link = link_fsp
+
+
+async def test_production_disables_fsp_without_credentials(db, settings):
+    production = settings.model_copy(update={"app_env": "prod", "fsp_demo_codes": True})
+    app = create_app(production)
+    app.dependency_overrides[get_database] = lambda: db
+    assert app.state.fsp_client is None
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="https://test") as client:
+        token = await register_candidate(client)
+        response = await client.post(
+            f"{FSP}/link", json={"athlete_id": "FSP-1"}, headers=bearer(token)
+        )
+        assert response.status_code == 404
+        assert (await client.get("/api/v1/candidate/profile", headers=bearer(token))).is_success
 
 
 async def test_status_before_linking(client: AsyncClient):

@@ -1,11 +1,10 @@
-# Сервер: автоперезапуск, лимиты ресурсов, 80/443 наружу, egress для реального API ФСП.
-# APP_ENV=prod задаётся здесь явно: prod-режим не зависит от значения в .env.
-# Демо-коды ФСП в prod выключены; для демо-стенда с моком — явно FSP_DEMO_CODES_PROD=true.
+# Отдельные сети и тома для рабочего контура. Стенд хакатона использует имя itmatch.
+name: itmatch-pilot
+
 x-limits: &limits
   restart: unless-stopped
 x-prod-env: &prod-env
   APP_ENV: prod
-  FSP_DEMO_CODES: ${FSP_DEMO_CODES_PROD:-false}
 
 services:
   proxy:
@@ -14,6 +13,11 @@ services:
     deploy: { resources: { limits: { cpus: "0.25", memory: 64M } } }
   web:
     <<: *limits
+    image: itmatch/web:pilot
+    build:
+      args:
+        VITE_FSP_DISABLED: "true"
+        VITE_PILOT_EMAIL: ${PILOT_EMAIL:-}
     deploy: { resources: { limits: { cpus: "0.25", memory: 64M } } }
   migrate:
     environment: *prod-env
@@ -21,6 +25,7 @@ services:
     <<: *limits
     environment:
       <<: *prod-env
+      COMPANY_PREMODERATION: "true"
       # процессы uvicorn: CPU-задачи (подбор, argon2) не останавливают остальные запросы;
       # лимиты общие для всех процессов (PostgreSQL), так что их число можно менять свободно
       WEB_CONCURRENCY: ${API_WORKERS:-2}
@@ -34,12 +39,6 @@ services:
   db:
     <<: *limits
     deploy: { resources: { limits: { cpus: "1.0", memory: 512M } } }
-  fsp-mock:
-    <<: *limits
-    environment:
-      FSP_MOCK_EXPOSE_CODES: ${FSP_DEMO_CODES_PROD:-false}
-    deploy: { resources: { limits: { cpus: "0.25", memory: 96M } } }
-
 # В dev и GitHub Codespaces сеть edge открыта (compose.base.yml: Docker в Codespaces иначе не
 # доставляет трафик); на сервере web и api снова без выхода в интернет.
 networks:

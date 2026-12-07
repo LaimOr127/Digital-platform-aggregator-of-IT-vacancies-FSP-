@@ -1,4 +1,9 @@
 # Локальная разработка: только localhost, hot reload бэка.
+x-dev-fsp: &dev-fsp
+  FSP_BASE_URL: ${FSP_BASE_URL:-http://fsp-mock:8001}
+  FSP_API_KEY: ${FSP_API_KEY:?}
+  FSP_DEMO_CODES: ${FSP_DEMO_CODES:-false}
+
 services:
   proxy:
     ports: ["127.0.0.1:${HTTP_PORT:-8088}:80"]   # порт меняется в .env (HTTP_PORT)
@@ -9,11 +14,13 @@ services:
     volumes: ["../backend/app:/app/app:ro"]
     networks: [edge, internal, egress]   # выход наружу — только для языковых моделей
     environment:
+      <<: *dev-fsp
       # локальная модель (Ollama, LM Studio) на этом компьютере: http://host.docker.internal:11434/v1
       AI_ALLOW_HTTP: ${AI_ALLOW_HTTP:-true}
       AI_ALLOW_PRIVATE_NETWORK: ${AI_ALLOW_PRIVATE_NETWORK:-true}
     extra_hosts: ["host.docker.internal:host-gateway"]
   worker:
+    environment: *dev-fsp
     depends_on:
       mailpit: { condition: service_started }
   # Почтовый ящик для разработки: все письма видны на http://localhost:8025 (наружу не уходят)

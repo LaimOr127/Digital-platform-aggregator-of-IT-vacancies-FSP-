@@ -1,6 +1,7 @@
 // Уточнение выдачи: фильтры сужают её, не меняя порядка кандидатов внутри.
 import { useSkills } from "../../../api/queries";
 import type { CatalogFilters, FspCategory, Grade, SearchStatus, Specialization, WorkFormat } from "../../../api/types";
+import { fspEnabled } from "../../../lib/deployment";
 import { labels, options } from "../../../lib/format";
 import { Button } from "../../../ui/Button";
 import { CitySelect } from "../../../ui/CitySelect";
@@ -76,14 +77,14 @@ export function FiltersPanel({ filters, fspCategories, onChange, onReset }: Prop
           max={10}
         />
       </FieldGroup>
-      <div className="grid items-end gap-4 lg:grid-cols-[1fr_1fr_minmax(0,1.2fr)_auto]">
+      <div className={fspEnabled ? "grid items-end gap-4 lg:grid-cols-[1fr_1fr_minmax(0,1.2fr)_auto]" : "flex flex-wrap items-end justify-between gap-4"}>
         <Switch
           label="Только с категорией"
           description="Грейд подтверждён тестом"
           checked={filters.confirmed_only ?? false}
           onChange={(e) => onChange({ confirmed_only: e.target.checked })}
         />
-        <Switch
+        {fspEnabled && <><Switch
           label="С достижениями ФСП"
           description="Аккаунт ФСП подтверждён"
           checked={filters.fsp_only ?? false}
@@ -96,7 +97,7 @@ export function FiltersPanel({ filters, fspCategories, onChange, onReset }: Prop
             value={filters.fsp_category ?? ""}
             onChange={(e) => onChange({ fsp_category: e.target.value || undefined })}
           />
-        </Field>
+        </Field></>}
         <Button variant="ghost" onClick={onReset}>
           Сбросить
         </Button>

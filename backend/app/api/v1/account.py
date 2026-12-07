@@ -18,6 +18,7 @@ from app.schemas.auth import (
     EmployerRegisterIn,
     LinkTokenIn,
     PasswordResetIn,
+    VerificationEmailIn,
 )
 from app.services.account import AccountService
 
@@ -78,9 +79,11 @@ async def verify_email(data: LinkTokenIn, service: AccountDep) -> None:
     dependencies=[AuthLimited],
     summary="Отправить письмо подтверждения ещё раз",
 )
-async def resend_verification(data: EmailIn, request: Request, service: AccountDep) -> AcceptedOut:
+async def resend_verification(
+    data: VerificationEmailIn, request: Request, service: AccountDep
+) -> AcceptedOut:
     await _email_limit(request, data.email)
-    await service.resend_verification(data.email)
+    await service.resend_verification(data.email, data.vacancy_id)
     return AcceptedOut()
 
 

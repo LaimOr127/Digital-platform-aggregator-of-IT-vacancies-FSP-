@@ -1,10 +1,13 @@
 """Регистрация и операции по почте: подтверждение адреса, повтор письма, сброс пароля.
 Главное свойство — ответы не выдают, зарегистрирован ли адрес."""
 
+from uuid import uuid4
+
 from httpx import AsyncClient
 from sqlalchemy import select
 
 from app.models import AuditLog, User
+from app.services.emails import render
 from tests.helpers import (
     PASSWORD,
     bearer,
@@ -45,6 +48,31 @@ async def test_registration_sends_link_and_login_waits_for_it(client: AsyncClien
     assert blocked.status_code == 403 and blocked.json()["error"]["code"] == "email_not_verified"
     await verify(client, email)
     assert await login(client, email)
+
+
+async def test_registration_and_resend_include_the_vacancy_in_the_email(client: AsyncClient):
+    email, vacancy = unique_email("vacancy"), str(uuid4())
+    response = await client.post(
+        f"{AUTH}/register/candidate",
+        json={
+            "email": email,
+            "password": PASSWORD,
+            "consent": True,
+            "full_name": "Анна",
+            "vacancy_id": vacancy,
+        },
+    )
+    assert response.status_code == 202
+    resend = await client.post(
+        f"{AUTH}/verify-email/resend", json={"email": email, "vacancy_id": vacancy}
+    )
+    assert resend.status_code == 202
+    emails = await outbox_for(client, email)
+    assert len(emails) == 2
+    for kind, payload in emails:
+        _, body = render(kind, payload, "https://example.org")
+        assert f"/verify-email#token={payload['token']}&vacancy={vacancy}" in body
+    await verify(client, email)
 
 
 async def test_taken_email_gets_identical_response(client: AsyncClient):

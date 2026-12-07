@@ -11,7 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import Settings
 from app.core.crypto import FieldCipher
-from app.core.errors import UnauthorizedError
+from app.core.errors import NotFoundError, UnauthorizedError
 from app.core.security import TokenService
 from app.core.signing import PassportSigner
 from app.db.session import get_session, set_rls_context
@@ -37,7 +37,10 @@ def get_signer(request: Request) -> PassportSigner:
 
 
 def get_fsp_client(request: Request) -> FspClient:
-    return request.app.state.fsp_client
+    client = request.app.state.fsp_client
+    if client is None:
+        raise NotFoundError("Интеграция с ФСП доступна на стенде разработки")
+    return client
 
 
 def get_app_settings(request: Request) -> Settings:

@@ -3,12 +3,14 @@
 
 from dataclasses import dataclass
 
+from app.core.config import get_settings
 from app.models import Vacancy
 from app.services.matching.factors import (
     FACTORS,
     NEED_FACTORS,
     STRENGTH_FACTORS,
     Candidate,
+    Factor,
     FactorScore,
     VacancyContext,
 )
@@ -25,12 +27,12 @@ class MatchResult:
 def match(vacancy: Vacancy, candidate: Candidate) -> MatchResult:
     """Соответствие вакансии для ленты кандидата."""
     context = VacancyContext.of(vacancy)
-    return _total([factor.score(context, candidate) for factor in FACTORS])
+    return _score(FACTORS, context, candidate)
 
 
 def strength(candidate: Candidate) -> MatchResult:
     """Сила профиля: место внутри категории (тест, ФСП, актуальность)."""
-    return _total([factor.score(None, candidate) for factor in STRENGTH_FACTORS])
+    return _score(STRENGTH_FACTORS, None, candidate)
 
 
 def for_need(
@@ -43,7 +45,7 @@ def for_need(
     город, зарплата и описание поясняют выбор, но порядок не меняют; стек — фильтр каталога."""
     context = context or VacancyContext.of(vacancy)
     category, *info = [factor.score(context, candidate) for factor in NEED_FACTORS]
-    ranked = _total([factor.score(context, candidate) for factor in STRENGTH_FACTORS])
+    ranked = _score(STRENGTH_FACTORS, context, candidate)
     summary = "; ".join([category.detail, ranked.summary])
     return MatchResult(ranked.score, [category, *ranked.factors, *info], summary, category.share)
 
@@ -53,7 +55,13 @@ def rank_key(result: MatchResult) -> tuple[float, int]:
     return result.fit, result.score
 
 
-def _total(scores: list[FactorScore]) -> MatchResult:
+def _score(
+    factors: tuple[Factor, ...], context: VacancyContext | None, candidate: Candidate
+) -> MatchResult:
+    fsp_enabled = get_settings().fsp_enabled
+    scores = [
+        factor.score(context, candidate) for factor in factors if fsp_enabled or factor.key != "fsp"
+    ]
     total_weight = sum(s.weight for s in scores)
     value = sum(s.weight * s.share for s in scores) / total_weight
     # строка «почему»: решающие факторы (актуальность — только уточняет порядок)

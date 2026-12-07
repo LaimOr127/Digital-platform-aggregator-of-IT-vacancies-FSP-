@@ -36,6 +36,7 @@ class ConsentMixin(BaseModel):
 class CandidateRegisterIn(PasswordMixin, ConsentMixin):
     email: EmailStr
     full_name: str = Field(min_length=2, max_length=120)
+    vacancy_id: uuid.UUID | None = None
 
 
 class EmployerRegisterIn(PasswordMixin, ConsentMixin):
@@ -46,6 +47,10 @@ class EmployerRegisterIn(PasswordMixin, ConsentMixin):
 
 class EmailIn(BaseModel):
     email: EmailStr
+
+
+class VerificationEmailIn(EmailIn):
+    vacancy_id: uuid.UUID | None = None
 
 
 class LinkTokenIn(BaseModel):

@@ -56,7 +56,11 @@ class PassportService:
         self.principal = principal
         self.signer = signer
         self.cipher = cipher
-        self.demo = settings.fsp_demo_codes
+        self.demo = settings.fsp_enabled and (
+            settings.fsp_demo_codes
+            or (settings.app_env == "dev" and settings.fsp_base_url == "http://fsp-mock:8001")
+        )
+        self.issuer = ISSUER if settings.fsp_enabled else "IT Match"
         self.profiles = CandidateProfileRepository(session, principal.user_id)
         self.passports = PassportRepository(session)
 
@@ -104,7 +108,7 @@ class PassportService:
         return {
             "version": PAYLOAD_VERSION,
             "passport_id": str(passport_id),
-            "issuer": f"{ISSUER} (демо-стенд)" if self.demo else ISSUER,
+            "issuer": f"{self.issuer} (демо-стенд)" if self.demo else self.issuer,
             "demo": self.demo,
             "issued_at": issued.isoformat(timespec="seconds"),
             "expires_at": (issued + VALIDITY).isoformat(timespec="seconds"),

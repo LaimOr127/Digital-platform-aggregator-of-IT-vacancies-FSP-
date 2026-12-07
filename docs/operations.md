@@ -36,7 +36,7 @@ make test      # линт и тесты: бэкенд (SQLite + PostgreSQL), м�
 | `make reset-admin-2fa EMAIL=…` | потерян телефон: новая настройка 2FA, все сессии администратора завершаются |
 | `make smtp MODE=prod` | почта на сервере: спросит ящик и пароль приложения (скрытно), проверит вход по STARTTLS с проверкой сертификата и только потом запишет `SMTP_*` в `.env` и перезапустит worker |
 | `make confirm-email EMAIL=…` | подтвердить почту пользователя вручную (письмо не дошло) |
-| `make seed-demo N=… C=…` | демо-кандидаты и компании; в prod — только явно, `MODE=prod STAND=1` (стенд жюри), пароль входов — `export DEMO_PASSWORD` |
+| `make seed-demo N=… C=…` | демо-кандидаты и компании для локальной разработки, пароль входов — `export DEMO_PASSWORD` |
 | `make load EMP=… CAND=… VAC=…` | нагрузочный тест k6 (токены работодателя и кандидата, id вакансии) |
 | `make evaluate ARGS="--seed 7"` | процедура оценки тестирования и подбора на синтетике, отчёт в Markdown ([validation.md](validation.md)) |
 | `make docs-docx` | единый DOCX сопроводительной документации со схемами (`docs/build/itmatch-docs.docx`) |
@@ -52,26 +52,34 @@ make test      # линт и тесты: бэкенд (SQLite + PostgreSQL), м�
 
 Сервер: 2 vCPU, 2–4 ГБ RAM (при 2 ГБ — swap 2–3 ГБ: образы собираются на сервере), Docker с
 `docker compose`, открытые входящие порты 80 и 443, исходящий 587 (почта; у части хостингов
-открывается по запросу), DNS домена указывает на сервер. Без своего домена подойдёт
-`<ip-через-дефисы>.sslip.io` — на него тоже выпускается сертификат.
+открывается по запросу), DNS домена указывает на сервер.
+
+Для запуска пилота используйте отдельную копию проекта с новым `.env`. Compose создаст проект
+`itmatch-pilot` с отдельными томами. Проверьте, что в окружении нет переопределения имени проекта.
+Оставьте базу и ключ подписи паспортов со стенда хакатона в его контуре.
 
 ```bash
 git clone <repo> && cd <repo>
 make env
-# в .env: SITE_ADDRESS=ваш-домен, PUBLIC_URL=https://ваш-домен
+# В .env укажите SITE_ADDRESS, PUBLIC_URL с HTTPS и PILOT_EMAIL для заявок.
+python3 scripts/set-smtp.py                # ящик, пароль приложения и проверка STARTTLS
+make config MODE=prod
 make prod                                 # Caddy сам получит TLS-сертификат
-make create-admin EMAIL=admin@ваш-домен
-make smtp MODE=prod                       # почта: ящик и пароль приложения, проверка входа
+make create-admin MODE=prod EMAIL=admin@example.org
 ```
 
-В prod: `APP_ENV=prod` задаётся compose-файлом, слабые секреты не дают стартовать, Mailpit не запускается,
-демо-коды ФСП выключены (для демо-стенда с моком — `FSP_DEMO_CODES_PROD=true`), api работает
-в `API_WORKERS` процессах, у контейнеров лимиты памяти и автоперезапуск.
+Проверьте подтверждение почты на реальном тестовом адресе, одобрите первую компанию в панели модератора
+и пройдите сценарий от ссылки на вакансию до интервью. Откройте письмо подтверждения в другом браузере,
+чтобы проверить возврат к той же вакансии после входа.
+
+В prod включена премодерация компаний, отключены привязка ФСП и её вес в подборе.
+Для смены `PILOT_EMAIL` выполните `make prod S=web`, чтобы пересобрать интерфейс.
 
 Обновление: `git pull && make prod` (миграции применятся сами). Бэкап БД:
 
 ```bash
-docker compose -p itmatch exec -T db sh -c 'pg_dump -U "$POSTGRES_USER" -Fc itmatch' > backup-$(date +%F).dump
+docker compose -p itmatch-pilot --env-file .env -f deploy/compose.base.yml -f deploy/compose.db.yml \
+  exec -T db sh -c 'pg_dump -U "$POSTGRES_USER" -Fc "$POSTGRES_DB"' > backup-$(date +%F).dump
 ```
 
 ## Переменные окружения
@@ -81,10 +89,11 @@ docker compose -p itmatch exec -T db sh -c 'pg_dump -U "$POSTGRES_USER" -Fc itma
 
 | Группа | Переменные |
 |---|---|
-| Режим | `APP_ENV` (dev/prod), `LOG_LEVEL`, `COMPANY_PREMODERATION` (по умолчанию `false`: компания после регистрации одобрена сразу, модерация — постфактум) |
+| Режим | `APP_ENV` (dev/prod), `LOG_LEVEL`, `COMPANY_PREMODERATION` (в prod включена) |
 | БД | `DB_NAME`, `DB_OWNER_USER`/`DB_OWNER_PASSWORD` (только migrate), `APP_DB_USER`/`APP_DB_PASSWORD`, `DB_POOL_SIZE` |
 | Секреты приложения | `JWT_SECRET`, `FIELD_ENCRYPTION_KEY` (AES), `PASSPORT_SIGNING_KEY` (Ed25519), `FSP_API_KEY` |
-| ФСП | `FSP_BASE_URL`, `FSP_DEMO_CODES` (dev), `FSP_DEMO_CODES_PROD` (демо-стенд) |
+| ФСП | `FSP_BASE_URL`, `FSP_DEMO_CODES` (только dev) |
+| Заявки на пилот | `PILOT_EMAIL` (публичный адрес, включается при сборке web) |
 | ИИ | `ANTHROPIC_API_KEY`, `AI_MODEL` (запасной вариант; основное — в админке), `AI_ALLOW_HTTP`, `AI_ALLOW_PRIVATE_NETWORK` |
 | Почта | `PUBLIC_URL`, `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM`, `SMTP_STARTTLS`, `MAIL_UI_PORT` (dev) |
 | Сеть | `SITE_ADDRESS` (домен для Caddy), `HTTP_PORT` (локальный порт) |

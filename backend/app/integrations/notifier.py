@@ -7,6 +7,8 @@ import ssl
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
 from email.message import EmailMessage
+from email.utils import parseaddr
+from urllib.parse import urlsplit
 
 from app.core.config import Settings
 
@@ -30,6 +32,21 @@ class SmtpNotifier(Notifier):
     """Отправка через SMTP (в dev — Mailpit, в prod — почтовый сервис из .env)."""
 
     def __init__(self, settings: Settings) -> None:
+        if settings.is_prod:
+            host = settings.smtp_host.lower().strip()
+            sender_domain = parseaddr(settings.smtp_from)[1].rpartition("@")[2].lower()
+            public_url = urlsplit(settings.public_url)
+            if (
+                not host
+                or host in {"mailpit", "localhost", "127.0.0.1", "::1"}
+                or not sender_domain
+                or sender_domain.endswith(".local")
+            ):
+                raise RuntimeError("Для рабочей почты задайте SMTP_HOST и SMTP_FROM в .env")
+            if public_url.scheme != "https" or not public_url.hostname:
+                raise RuntimeError("Задайте публичный HTTPS-адрес в PUBLIC_URL")
+            if settings.smtp_user and not settings.smtp_starttls:
+                raise RuntimeError("Включите SMTP_STARTTLS для SMTP с авторизацией")
         self._host = settings.smtp_host
         self._port = settings.smtp_port
         self._user = settings.smtp_user
