@@ -1,5 +1,5 @@
 import { api } from "./client";
-import type { components } from "./import-schema";
+import type { components } from "./schema";
 
 type Schemas = components["schemas"];
 export type ImportBatch = Schemas["ImportBatchOut"];
