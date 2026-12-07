@@ -1,7 +1,9 @@
 # Runtime dependencies (pinned). Update: pip install -U ... && pip freeze
 fastapi==0.142.2
 uvicorn[standard]==0.54.0
+pydantic==2.14.4
 pydantic-settings==2.15.0
+tzdata==2026.6
 email-validator==2.3.0
 SQLAlchemy[asyncio]==2.1.1
 asyncpg==0.31.0
