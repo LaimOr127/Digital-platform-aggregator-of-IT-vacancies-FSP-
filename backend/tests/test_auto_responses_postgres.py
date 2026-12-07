@@ -54,6 +54,7 @@ from app.services.auto_responses import (
     AutoResponseReason as Reason,
 )
 from app.services.employer import EmployerService
+from app.services.outbox import PAYLOAD_VERSION
 from tests.dbsetup import APP_ROLE
 from tests.flows import verified_candidate
 from tests.helpers import bearer
@@ -265,8 +266,12 @@ async def test_native_publication_preview_and_two_of_five(db, cipher):
         )
         notices = (await service.session.scalars(select(OutboxMessage))).all()
         assert all(
-            set(json.loads(cipher.decrypt(notice.payload_enc, outbox_payload_context(notice.id))))
-            == {"company", "title"}
+            json.loads(cipher.decrypt(notice.payload_enc, outbox_payload_context(notice.id)))
+            == {
+                "company": "Synthetic employer",
+                "title": "Synthetic native vacancy",
+                "_delivery_version": PAYLOAD_VERSION,
+            }
             for notice in notices
         )
         audit = await service.session.scalar(

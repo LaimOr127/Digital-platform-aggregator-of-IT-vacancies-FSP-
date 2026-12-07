@@ -3,7 +3,7 @@ from datetime import datetime
 
 from sqlalchemy import Select, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import noload
+from sqlalchemy.orm import load_only, raiseload
 
 from app.models import CandidateProfile, EmployerCompany, User, Vacancy
 from app.models.auto_response import (
@@ -32,7 +32,11 @@ class AutoResponseRepository:
     async def lock_user(self, actor_id: uuid.UUID) -> User | None:
         # NO KEY UPDATE orders against consent changes/deletion and permits manual writer FKs.
         return await self.session.get(
-            User, actor_id, with_for_update={"key_share": True}, populate_existing=True
+            User,
+            actor_id,
+            options=(load_only(User.id, User.role, User.is_active, User.consent_at),),
+            with_for_update={"key_share": True},
+            populate_existing=True,
         )
 
     async def lock_profile(self, actor_id: uuid.UUID) -> CandidateProfile | None:
@@ -99,7 +103,7 @@ class AutoResponseRepository:
                 or_(Vacancy.expires_at.is_(None), Vacancy.expires_at > now),
                 EmployerCompany.status == CompanyStatus.APPROVED,
             )
-            .options(noload(Vacancy.skills))
+            .options(raiseload(Vacancy.skills))
             .order_by(Vacancy.created_at.desc(), Vacancy.id.desc())
         )
 
@@ -119,7 +123,7 @@ class AutoResponseRepository:
             vacancy_id,
             # The facts producer takes FOR UPDATE on the vacancy before writing.
             with_for_update={"read": True},
-            options=(noload(Vacancy.skills),),
+            options=(raiseload(Vacancy.skills),),
             populate_existing=True,
         )
         if company is None or vacancy is None or vacancy.company_id != company.id:
