@@ -33,6 +33,8 @@ class Settings(BaseSettings):
     db_max_overflow: int = 10
     # memory — счётчики в процессе (тесты, один процесс); postgres — общие для процессов и реплик
     rate_limit_backend: Literal["memory", "postgres"] = "memory"
+    client_api_daily_limit: int = Field(default=0, ge=0, lt=2**31)
+    client_api_key_ttl_days: int = Field(default=30, gt=0, le=365)
 
     jwt_secret: SecretStr = SecretStr("")
     access_token_ttl_minutes: int = 15

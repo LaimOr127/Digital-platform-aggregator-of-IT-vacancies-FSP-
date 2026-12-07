@@ -6,6 +6,8 @@ services:
     networks: [edge, internal]
     # ИИ-разбор резюме (необязательно): без ключа работает алгоритм на правилах
     environment:
+      CLIENT_API_DAILY_LIMIT: ${CLIENT_API_DAILY_LIMIT:-0}
+      CLIENT_API_KEY_TTL_DAYS: ${CLIENT_API_KEY_TTL_DAYS:-30}
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
       AI_MODEL: ${AI_MODEL:-claude-sonnet-5-5}
       # on-prem модель в prod: включается явно в .env (в dev включено, см. compose.dev.yml)

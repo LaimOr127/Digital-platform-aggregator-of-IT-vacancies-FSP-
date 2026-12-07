@@ -40,6 +40,27 @@ from tests.test_applications import BOARD, invite, mine, theirs
 from tests.test_commercial_postgres import _checkout
 from tests.test_recruiter_contacts_postgres import _candidate, _publish, _wait_blocked_by
 
+
+async def test_paid_http_uses_configured_service(client, app, db, monkeypatch):
+    monkeypatch.setattr(app.state.settings, "client_api_daily_limit", 1)
+    candidate = await verified_candidate(client)
+    token = candidate["token"]
+    actor = Principal(app.state.tokens.decode_access(token).user_id, UserRole.CANDIDATE)
+    keys = "/api/v1/account/client-api/keys"
+    request = {"headers": bearer(token), "json": {"scopes": ["candidate.profile"]}}
+    assert (await client.post(keys, **request)).status_code == 403
+
+    await _grant(db, await _plus(db, actor))
+    issued = await client.post(keys, **request)
+    assert issued.status_code == 201
+    assert issued.headers["Cache-Control"] == "no-store"
+    headers = {"X-API-Key": issued.json()["secret"]}
+    profile = "/api/v1/client-api/candidate/profile"
+    assert (await client.get(profile, headers=headers)).status_code == 200
+    quota = await client.get(profile, headers=headers)
+    assert quota.status_code == 429
+    assert quota.json()["error"]["resets_at"]
+
 URL = os.environ.get("TEST_POSTGRES_URL", "")
 pytestmark = pytest.mark.skipif(not URL, reason="requires disposable local PostgreSQL")
 PROFILE = ClientApiScope.CANDIDATE_PROFILE

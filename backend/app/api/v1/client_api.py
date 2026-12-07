@@ -1,9 +1,7 @@
 """Session key management and paid, key-authenticated projections."""
 
-from collections.abc import Collection, Mapping
-from dataclasses import dataclass, field
-from datetime import datetime
-from enum import IntEnum
+from collections.abc import Collection
+from datetime import timedelta
 from typing import Annotated, Protocol
 from uuid import UUID, uuid4
 
@@ -14,7 +12,7 @@ from fastapi.routing import APIRoute
 from fastapi.security import APIKeyHeader
 from pydantic import ValidationError
 
-from app.api.deps import PrincipalDep, SessionDep
+from app.api.deps import PrincipalDep, SessionDep, SettingsDep
 from app.core.errors import (
     AppError,
     ErrorBody,
@@ -24,7 +22,7 @@ from app.core.errors import (
     ServiceUnavailableError,
     UnauthorizedError,
 )
-from app.models.enums import UserRole
+from app.models.enums import MemberRole, UserRole
 from app.schemas.client_api import (
     ClientApplicationOut,
     ClientKeyOut,
@@ -38,65 +36,19 @@ from app.schemas.client_api import (
     IssuedClientKeyOut,
 )
 from app.services.access import Principal
-
-# On the integrated build use the provider's actual result, scope and exception identities.
-try:
-    from app.services.client_api import (
-        ApiKeyInfo,
-        ClientApiForbidden,
-        ClientApiNotFound,
-        ClientApiQuotaExceeded,
-        ClientApiRead,
-        ClientApiScope,
-        ClientApiUnavailable,
-        InvalidApiKey,
-        IssuedApiKey,
-    )
-except ModuleNotFoundError as exc:
-    if exc.name != "app.services.client_api":
-        raise
-
-    class ClientApiScope(IntEnum):
-        CANDIDATE_PROFILE = 1
-        CANDIDATE_APPLICATIONS = 2
-        COMPANY_VACANCIES = 4
-        COMPANY_APPLICATIONS = 8
-
-    @dataclass(frozen=True)
-    class ApiKeyInfo:
-        id: UUID
-        scopes: tuple[ClientApiScope, ...]
-        created_at: datetime
-        expires_at: datetime
-        revoked_at: datetime | None
-
-    @dataclass(frozen=True)
-    class IssuedApiKey:
-        key: ApiKeyInfo
-        secret: str = field(repr=False)
-
-    @dataclass(frozen=True)
-    class ClientApiRead:
-        items: tuple[Mapping[str, object], ...]
-        total: int
-        remaining: int
-        resets_at: datetime
-
-    class InvalidApiKey(Exception):
-        pass
-
-    class ClientApiForbidden(Exception):
-        pass
-
-    class ClientApiNotFound(Exception):
-        pass
-
-    class ClientApiQuotaExceeded(Exception):
-        def __init__(self, resets_at: datetime) -> None:
-            self.resets_at = resets_at
-
-    class ClientApiUnavailable(Exception):
-        pass
+from app.services.client_api import (
+    ApiKeyInfo,
+    ClientApiForbidden,
+    ClientApiNotFound,
+    ClientApiPolicy,
+    ClientApiQuotaExceeded,
+    ClientApiRead,
+    ClientApiScope,
+    ClientApiService,
+    ClientApiUnavailable,
+    InvalidApiKey,
+    IssuedApiKey,
+)
 
 
 class ClientApiPort(Protocol):
@@ -122,9 +74,19 @@ class ClientApiPort(Protocol):
     ) -> ClientApiRead: ...
 
 
-def get_client_api(session: SessionDep) -> ClientApiPort:
-    """Integration binds ClientApiService(session, policy=...) after policy acceptance."""
-    raise ClientApiUnavailable
+def get_client_api(session: SessionDep, settings: SettingsDep) -> ClientApiPort:
+    if not settings.client_api_daily_limit or session.get_bind().dialect.name != "postgresql":
+        raise ClientApiUnavailable
+    owner = frozenset({MemberRole.OWNER})
+    return ClientApiService(
+        session,
+        policy=ClientApiPolicy(
+            daily_limit=settings.client_api_daily_limit,
+            key_ttl=timedelta(days=settings.client_api_key_ttl_days),
+            company_manager_roles=owner,
+            company_reader_roles=owner,
+        ),
+    )
 
 
 ServiceDep = Annotated[ClientApiPort, Depends(get_client_api)]
