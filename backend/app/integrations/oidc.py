@@ -261,7 +261,10 @@ class OidcRelyingParty:
                 algorithms=[self.provider.algorithm],
                 issuer=self.provider.issuer,
                 audience=self.provider.client_id,
-                options={"require": ["iss", "sub", "aud", "exp", "iat", "nonce"]},
+                options={
+                    "require": ["iss", "sub", "aud", "exp", "iat", "nonce"],
+                    "enforce_minimum_key_length": True,
+                },
             )
             if any(
                 type(claims[name]) not in (int, float) or not math.isfinite(claims[name])
@@ -273,14 +276,16 @@ class OidcRelyingParty:
                 not isinstance(subject, str)
                 or not subject
                 or len(subject) > 255
+                or not subject.isascii()
+                or "\x00" in subject
                 or not isinstance(nonce, str)
                 or not hmac.compare_digest(nonce.encode(), transaction.nonce.encode())
             ):
                 raise ValueError("Invalid subject or nonce")
             audience, azp = claims["aud"], claims.get("azp")
-            if (
-                isinstance(audience, list) and len(audience) > 1 and azp != self.provider.client_id
-            ) or (azp is not None and azp != self.provider.client_id):
+            if audience not in (self.provider.client_id, [self.provider.client_id]):
+                raise ValueError("Untrusted additional audience")
+            if azp is not None and azp != self.provider.client_id:
                 raise ValueError("Invalid authorized party")
             return OidcIdentity(self.provider.issuer, subject)
         except (jwt.PyJWTError, ValueError, TypeError, KeyError, OverflowError):

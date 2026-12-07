@@ -1,4 +1,5 @@
 import asyncio
+import threading
 import uuid
 from unittest.mock import AsyncMock
 
@@ -66,7 +67,7 @@ async def test_file_limits_and_actual_content():
         with pytest.raises(SourceFailure) as failure:
             await runner.run_file(content, name)
         assert not failure.value.retryable
-    service.draft.assert_not_awaited()
+    service.draft_from_text.assert_not_awaited()
 
 
 async def test_real_fsp_transport_ownership_and_safe_retry(db):
@@ -144,7 +145,7 @@ async def test_independent_progress_failure_retry_and_provider_limit():
         await gate.wait()
         return ProfileDraftOut(source="resume", title="Developer")
 
-    resume.draft.side_effect = file_draft
+    resume.draft_from_text.side_effect = file_draft
     fsp = AsyncMock()
     fsp.draft.side_effect = ServiceUnavailableError("private provider details")
     runner = adapters(resume_import=resume, fsp_import=fsp)
@@ -162,7 +163,7 @@ async def test_independent_progress_failure_retry_and_provider_limit():
     fsp.draft.side_effect = None
     fsp.draft.return_value = ProfileDraftOut(source="fsp", title="Engineer")
     assert (await runner.run_fsp()).data["title"] == "Engineer"
-    assert resume.draft.await_count == 1
+    assert resume.draft_from_text.await_count == 1
 
 
 async def test_permissions_and_capabilities():
@@ -300,3 +301,156 @@ async def test_poll_concurrent_start_only_winner_executes():
         *(run_queued_once(list_queued=scan, execute_attempt=execute) for _ in range(2))
     )
     assert parsed == ["attempt"]
+
+
+@pytest.mark.parametrize("ending", ["cancel", "outer_timeout", "extract_timeout"])
+async def test_file_slot_survives_cancelled_or_timed_out_request(monkeypatch, ending):
+    from app.models.enums import UserRole
+    from app.services.access import Principal
+    from app.services.resume.service import ResumeImportService
+
+    started, release, finished = threading.Event(), threading.Event(), threading.Event()
+    calls = []
+
+    def slow_extract(content):
+        calls.append(content)
+        if content == b"first":
+            started.set()
+            try:
+                if not release.wait(3):
+                    raise RuntimeError("test thread was not released")
+            finally:
+                finished.set()
+        else:
+            assert finished.is_set()
+        return "Synthetic developer resume text"
+
+    monkeypatch.setattr("app.services.profile_import_sources.extract_text", slow_extract)
+    if ending == "extract_timeout":
+        monkeypatch.setattr("app.services.profile_import_sources.EXTRACT_TIMEOUT_SECONDS", 0.02)
+    limits = SourceLimits(file=1)
+    session = AsyncMock()
+    request_importer = ResumeImportService(
+        session,
+        Principal(uuid.uuid4(), UserRole.CANDIDATE),
+        None,
+    )
+    first = adapters(
+        resume_import=request_importer,
+        limits=limits,
+        timeout_seconds=0.02 if ending == "outer_timeout" else 1,
+    )
+    task = asyncio.create_task(first.run_file(b"first", "first.docx"))
+    second_task = None
+    try:
+        assert await asyncio.to_thread(started.wait, 1)
+        if ending == "cancel":
+            task.cancel()
+            with pytest.raises(asyncio.CancelledError):
+                await task
+        else:
+            with pytest.raises(SourceFailure, match="source_timeout"):
+                await task
+        second = AsyncMock()
+        second.draft_from_text.return_value = ProfileDraftOut(source="resume", title="Ready")
+        second_task = asyncio.create_task(
+            adapters(resume_import=second, limits=limits).run_file(b"second", "second.docx")
+        )
+        await asyncio.sleep(0.03)
+        assert calls == [b"first"]
+        second.draft_from_text.assert_not_awaited()
+        session.execute.assert_not_awaited()
+        release.set()
+        assert (await asyncio.wait_for(second_task, 1)).data["title"] == "Ready"
+        assert calls == [b"first", b"second"]
+        # The first request never resumes dictionary/audit/commit after its pure thread ends.
+        session.execute.assert_not_awaited()
+        session.commit.assert_not_awaited()
+    finally:
+        release.set()
+        if second_task is not None:
+            second_task.cancel()
+            await asyncio.gather(second_task, return_exceptions=True)
+        await asyncio.gather(task, return_exceptions=True)
+        assert await asyncio.to_thread(finished.wait, 1)
+
+
+async def test_file_slot_released_after_extraction_error_and_success(monkeypatch):
+    from app.services.resume.extract import UnsupportedResumeError
+
+    calls = 0
+
+    def extract(content):
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            raise UnsupportedResumeError("synthetic unreadable file")
+        return "Synthetic developer resume text"
+
+    monkeypatch.setattr("app.services.profile_import_sources.extract_text", extract)
+    resume = AsyncMock()
+    resume.draft_from_text.return_value = ProfileDraftOut(source="resume", title="Ready")
+    runner = adapters(resume_import=resume, limits=SourceLimits(file=1))
+    with pytest.raises(SourceFailure, match="unsupported_file"):
+        await runner.run_file(b"bad", "first.pdf")
+    assert (await asyncio.wait_for(runner.run_file(b"good", "second.pdf"), 1)).data[
+        "title"
+    ] == "Ready"
+    assert (await asyncio.wait_for(runner.run_file(b"good", "third.pdf"), 1)).data[
+        "title"
+    ] == "Ready"
+    assert calls == 3 and resume.draft_from_text.await_count == 2
+
+
+async def test_individual_cancellation_is_terminal_and_keeps_peer_result():
+    resume, fsp = AsyncMock(), AsyncMock()
+    resume.draft_from_text.return_value = ProfileDraftOut(source="resume", title="Ready")
+    fsp.draft.side_effect = asyncio.CancelledError()
+    runner = adapters(resume_import=resume, fsp_import=fsp)
+    requests = [
+        SourceRequest(uuid.uuid4(), uuid.uuid4(), "fsp"),
+        SourceRequest(uuid.uuid4(), uuid.uuid4(), "file", docx(), "a.docx"),
+    ]
+
+    async def consume():
+        return [event async for event in runner.run_many(requests)]
+
+    events = await asyncio.wait_for(consume(), 1)
+    terminal = [event for event in events if event.phase in {"completed", "failed"}]
+    assert len(terminal) == 2
+    assert any(event.code == "source_cancelled" and event.retryable for event in terminal)
+    assert any(
+        event.phase == "completed" and event.result.data["title"] == "Ready" for event in terminal
+    )
+
+
+async def test_run_many_external_cancellation_propagates_and_cleans_child():
+    started, stopped = asyncio.Event(), asyncio.Event()
+
+    async def blocked():
+        started.set()
+        try:
+            await asyncio.Event().wait()
+        finally:
+            stopped.set()
+
+    fsp = AsyncMock()
+    fsp.draft.side_effect = blocked
+    runner = adapters(fsp_import=fsp)
+
+    async def consume():
+        return [
+            event
+            async for event in runner.run_many(
+                [
+                    SourceRequest(uuid.uuid4(), uuid.uuid4(), "fsp"),
+                ]
+            )
+        ]
+
+    task = asyncio.create_task(consume())
+    await asyncio.wait_for(started.wait(), 1)
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+    assert stopped.is_set()

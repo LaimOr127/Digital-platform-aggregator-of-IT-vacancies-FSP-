@@ -112,6 +112,10 @@ async def test_code_flow_pkce_identity_and_no_secrets(local_provider, caplog):
         {"azp": "another-client"},
         {"aud": ["local-client", "other"]},
         {"aud": ["local-client", "other"], "azp": "wrong"},
+        {"aud": ["local-client", "other"], "azp": "local-client"},
+        {"aud": ["local-client", "local-client"], "azp": "local-client"},
+        {"sub": "non-ascii-用户"},
+        {"sub": "embedded\x00nul"},
     ],
 )
 async def test_reject_invalid_claims(local_provider, claims):
@@ -316,7 +320,7 @@ async def test_overall_timeout(local_provider, monkeypatch):
     assert failure.value.code == "oidc_provider_unavailable" and failure.value.retryable
 
 
-async def test_es256_and_authorized_multiple_audience(local_provider):
+async def test_es256_and_single_client_audience_list(local_provider):
     from cryptography.hazmat.primitives.asymmetric import ec
 
     rp, begin, changes, _calls = local_provider
@@ -327,13 +331,23 @@ async def test_es256_and_authorized_multiple_audience(local_provider):
         key=key,
         algorithm="ES256",
         keys=[jwk],
-        claims={"aud": ["local-client", "other"], "azp": "local-client"},
+        claims={"aud": ["local-client"], "azp": "local-client", "sub": "CaseSensitive.ID:42"},
     )
     rp = OidcRelyingParty(replace(rp.provider, algorithm="ES256"), transport=rp.transport)
     identity = await rp.complete(
         begin.transaction, state=begin.transaction.state, code="synthetic-code"
     )
-    assert identity.subject == "local-subject"
+    assert identity.subject == "CaseSensitive.ID:42"
+
+
+async def test_reject_short_rsa_signing_key(local_provider):
+    rp, begin, changes, _calls = local_provider
+    key = rsa.generate_private_key(public_exponent=65537, key_size=1024)  # noqa: S505
+    jwk = json.loads(jwt.algorithms.RSAAlgorithm.to_jwk(key.public_key()))
+    jwk.update(kid="synthetic-key", alg="RS256", use="sig")
+    changes.update(key=key, keys=[jwk])
+    with pytest.raises(OidcFailure, match="oidc_invalid_callback"):
+        await rp.complete(begin.transaction, state=begin.transaction.state, code="synthetic-code")
 
 
 @pytest.mark.parametrize("keys", [{}, {"keys": None}, {"keys": []}])

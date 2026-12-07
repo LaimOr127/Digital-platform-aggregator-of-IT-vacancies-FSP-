@@ -10,6 +10,7 @@ import asyncio
 import uuid
 from collections.abc import AsyncIterator, Awaitable, Callable, Sequence
 from dataclasses import dataclass, field
+from functools import partial
 from pathlib import PurePath
 from typing import Any, Protocol
 
@@ -17,7 +18,8 @@ from app.core.config import Settings
 from app.core.errors import AppError
 from app.integrations.sources import SourceFailure, SourceResult, profile_source_result
 from app.schemas.profile_import import ProfileDraftOut
-from app.services.resume.extract import MAX_BYTES
+from app.services.resume.extract import MAX_BYTES, extract_text
+from app.services.resume.service import EXTRACT_TIMEOUT_SECONDS
 
 EXTERNAL_KINDS = ("hh", "linkedin", "indeed", "boss_zhipin", "zhaopin", "51job")
 FILE_FORMATS = (
@@ -27,7 +29,7 @@ FILE_FORMATS = (
 
 
 class ResumeImporter(Protocol):
-    async def draft(self, data: bytes, use_ai: bool) -> ProfileDraftOut: ...
+    async def draft_from_text(self, text: str, use_ai: bool) -> ProfileDraftOut: ...
 
 
 class FspImporter(Protocol):
@@ -71,6 +73,15 @@ class SourceLimits:
             raise ValueError("Source concurrency must be positive")
         self.file = asyncio.Semaphore(file)
         self.fsp = asyncio.Semaphore(fsp)
+
+
+def _finish_file_extraction(semaphore: asyncio.Semaphore, task: asyncio.Task[str]) -> None:
+    # The only detached work is pure extraction; this callback holds no request/session.
+    try:
+        if not task.cancelled():
+            task.exception()
+    finally:
+        semaphore.release()
 
 
 class ProfileImportSources:
@@ -121,10 +132,7 @@ class ProfileImportSources:
         try:
             # Queue admission and guard count towards the same lease-compatible await bound.
             async with asyncio.timeout(self.timeout_seconds):
-                async with getattr(self.limits, kind):
-                    if self.before_io is not None and not await self.before_io():
-                        raise SourceFailure("permission_denied")
-                    return profile_source_result(kind, await operation())
+                return profile_source_result(kind, await operation())
         except SourceFailure:
             raise
         except TimeoutError:
@@ -142,6 +150,28 @@ class ProfileImportSources:
             # Provider errors may contain tokens or personal data; never propagate their text.
             raise SourceFailure("source_failed") from None
 
+    async def _guard(self) -> None:
+        if self.before_io is not None and not await self.before_io():
+            raise SourceFailure("permission_denied")
+
+    async def _file_draft(self, content: bytes) -> ProfileDraftOut:
+        await self.limits.file.acquire()
+        try:
+            await self._guard()
+            extraction = asyncio.create_task(asyncio.to_thread(extract_text, content))
+        except BaseException:
+            self.limits.file.release()
+            raise
+        extraction.add_done_callback(partial(_finish_file_extraction, self.limits.file))
+        # Cancellation stops request-local continuation but not the thread or its slot.
+        text = await asyncio.wait_for(asyncio.shield(extraction), EXTRACT_TIMEOUT_SECONDS)
+        return await self.resume_import.draft_from_text(text, use_ai=False)
+
+    async def _fsp_draft(self) -> ProfileDraftOut:
+        async with self.limits.fsp:
+            await self._guard()
+            return await self.fsp_import.draft()
+
     async def run_file(
         self, content: bytes, filename: str, content_type: str | None = None
     ) -> SourceResult:
@@ -154,13 +184,13 @@ class ProfileImportSources:
         if self.resume_import is None:
             raise SourceFailure("not_configured")
         # Existing parser inspects bytes, bounds decompression/pages/text and rejects scans.
-        return await self._execute("file", lambda: self.resume_import.draft(content, use_ai=False))
+        return await self._execute("file", lambda: self._file_draft(content))
 
     async def run_fsp(self) -> SourceResult:
         if not self.settings.fsp_enabled or self.fsp_import is None:
             raise SourceFailure("not_configured")
         # Existing service checks candidate ownership and confirmed FSP link on every read.
-        return await self._execute("fsp", self.fsp_import.draft)
+        return await self._execute("fsp", self._fsp_draft)
 
     async def run_external(self, kind: str) -> SourceResult:
         raise SourceFailure("rights_not_confirmed" if kind in EXTERNAL_KINDS else "unknown_source")
@@ -179,12 +209,13 @@ class ProfileImportSources:
 
         For sessions with state use run_queued_once below: this convenience method requires
         the supplied importers to be safe for concurrent calls (e.g. a session-per-call factory).
+        Close the iterator deterministically with contextlib.aclosing on an early exit.
         """
         if len({r.item_id for r in requests}) != len(requests):
             raise ValueError("Duplicate import item")
         queue: asyncio.Queue[SourceProgress] = asyncio.Queue()
 
-        async def execute(request: SourceRequest):
+        async def execute(request: SourceRequest) -> SourceProgress:
             await queue.put(SourceProgress(request.item_id, request.attempt_id, "running"))
             try:
                 result = await self.run(request)
@@ -203,11 +234,36 @@ class ProfileImportSources:
                     code=exc.code,
                     retryable=exc.retryable,
                 )
-            await queue.put(event)
+            return event
+
+        def finished(request: SourceRequest, task: asyncio.Task[SourceProgress]) -> None:
+            if task.cancelled():
+                event = SourceProgress(
+                    request.item_id,
+                    request.attempt_id,
+                    "failed",
+                    code="source_cancelled",
+                    retryable=True,
+                )
+            else:
+                try:
+                    event = task.result()
+                except Exception:
+                    event = SourceProgress(
+                        request.item_id,
+                        request.attempt_id,
+                        "failed",
+                        code="source_failed",
+                    )
+            queue.put_nowait(event)
 
         for request in requests:
             yield SourceProgress(request.item_id, request.attempt_id, "queued")
-        tasks = [asyncio.create_task(execute(r)) for r in requests]
+        tasks = []
+        for request in requests:
+            task = asyncio.create_task(execute(request))
+            task.add_done_callback(partial(finished, request))
+            tasks.append(task)
         try:
             remaining = len(tasks)
             while remaining:
