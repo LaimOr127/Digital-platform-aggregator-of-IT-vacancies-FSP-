@@ -201,6 +201,15 @@ def _recipient_missing() -> NotFoundError:
     return NotFoundError("contact not available")
 
 
+def _published_vacancy(vacancy_id: uuid.UUID, now: datetime):
+    return (
+        Vacancy.id == vacancy_id,
+        Vacancy.status == VacancyStatus.ACTIVE,
+        or_(Vacancy.expires_at.is_(None), Vacancy.expires_at > now),
+        EmployerCompany.status == CompanyStatus.APPROVED,
+    )
+
+
 class RecruiterContactsService:
     def __init__(self, session: AsyncSession, principal: Principal, cipher: FieldCipher) -> None:
         self.session = session
@@ -374,16 +383,10 @@ class RecruiterContactsService:
             await self.session.execute(
                 select(
                     Vacancy.company_id,
-                    Vacancy.created_by,
                     EmployerCompany.name,
                 )
                 .join(EmployerCompany, EmployerCompany.id == Vacancy.company_id)
-                .where(
-                    Vacancy.id == vacancy_id,
-                    Vacancy.status == VacancyStatus.ACTIVE,
-                    or_(Vacancy.expires_at.is_(None), Vacancy.expires_at > now),
-                    EmployerCompany.status == CompanyStatus.APPROVED,
-                )
+                .where(*_published_vacancy(vacancy_id, now))
             )
         ).one_or_none()
         if context is None:
@@ -409,23 +412,28 @@ class RecruiterContactsService:
             )
         )
 
-    async def _related(self, vacancy_id: uuid.UUID, company_id: uuid.UUID) -> bool:
-        application = self._applications().where(
-            Application.vacancy_id == vacancy_id,
-            Application.company_id == company_id,
-            Application.status.in_(
-                (ApplicationStatus.SENT, ApplicationStatus.VIEWED, ApplicationStatus.ACCEPTED)
-            ),
+    def _candidate_recipients(self, vacancy_id: uuid.UUID, now: datetime):
+        related = (
+            self._applications()
+            .where(
+                Application.vacancy_id == Vacancy.id,
+                Application.company_id == Vacancy.company_id,
+                or_(
+                    Application.status == ApplicationStatus.ACCEPTED,
+                    and_(
+                        Application.status.in_((ApplicationStatus.SENT, ApplicationStatus.VIEWED)),
+                        Application.expires_at > now,
+                    ),
+                ),
+            )
+            .exists()
         )
-        return bool(await self.session.scalar(select(application.exists())))
-
-    def _candidate_recipients(self, context, related: bool):
         alias = aliased(ContactRecipient)
         owns_alias = (
             select(alias.id)
             .where(
                 alias.canonical_id == ContactRecipient.id,
-                alias.user_id == context.created_by,
+                alias.user_id == Vacancy.created_by,
             )
             .exists()
         )
@@ -433,23 +441,28 @@ class RecruiterContactsService:
             select(CompanyMember.user_id)
             .join(User, User.id == CompanyMember.user_id)
             .where(
-                CompanyMember.company_id == context.company_id,
+                CompanyMember.company_id == Vacancy.company_id,
                 User.role == UserRole.EMPLOYER,
                 User.is_active,
                 User.email_verified,
             )
         )
-        return select(ContactRecipient).where(
-            ContactRecipient.company_id == context.company_id,
-            ContactRecipient.canonical_id.is_(None),
-            or_(
-                ContactRecipient.kind == RecipientKind.COMPANY_INBOX,
-                and_(
-                    ContactRecipient.user_id.in_(recruiter),
-                    or_(ContactRecipient.user_id == context.created_by, owns_alias),
+        return (
+            select(ContactRecipient)
+            .join(Vacancy, Vacancy.company_id == ContactRecipient.company_id)
+            .join(EmployerCompany, EmployerCompany.id == Vacancy.company_id)
+            .where(
+                *_published_vacancy(vacancy_id, now),
+                ContactRecipient.canonical_id.is_(None),
+                or_(
+                    ContactRecipient.kind == RecipientKind.COMPANY_INBOX,
+                    and_(
+                        ContactRecipient.user_id.in_(recruiter),
+                        or_(ContactRecipient.user_id == Vacancy.created_by, owns_alias),
+                    ),
                 ),
-            ),
-            or_(ContactRecipient.visibility == ContactVisibility.VACANCY, related),
+                or_(ContactRecipient.visibility == ContactVisibility.VACANCY, related),
+            )
         )
 
     def _openings(self):
@@ -531,8 +544,8 @@ class RecruiterContactsService:
         # The router reads quota next in the same transaction.
         await _lock_candidate(self.session, self.principal.user_id)
         await _lock_registry(self.session)
-        context = await self._context(vacancy_id, await self._now())
-        related = await self._related(vacancy_id, context.company_id)
+        now = await self._now()
+        context = await self._context(vacancy_id, now)
         async with _contact_runtime(self.session, self.principal.user_id):
             openings = self._openings()
             previously_open = (
@@ -542,7 +555,7 @@ class RecruiterContactsService:
             )
             rows = (
                 await self.session.execute(
-                    self._candidate_recipients(context, related)
+                    self._candidate_recipients(vacancy_id, now)
                     .add_columns(previously_open.label("opened"))
                     .order_by(ContactRecipient.kind)
                 )
@@ -667,10 +680,8 @@ class RecruiterContactsService:
         candidate_id = self.principal.user_id
         await _lock_candidate(self.session, candidate_id)
         await _lock_registry(self.session)
-        now, preferred = await self._now(), await self._preferred_timezone()
-        context = await self._context(vacancy_id, now)
-        related = await self._related(vacancy_id, context.company_id)
-        limit = await self._contact_limit()
+        await self._context(vacancy_id, await self._now())
+        preferred = await self._preferred_timezone()
         async with _contact_runtime(self.session, candidate_id):
             canonical_id = await self.session.scalar(
                 select(func.coalesce(ContactRecipient.canonical_id, ContactRecipient.id)).where(
@@ -678,13 +689,19 @@ class RecruiterContactsService:
                 )
             )
             recipient = await self.session.scalar(
-                self._candidate_recipients(context, related)
+                select(ContactRecipient)
                 .where(
                     ContactRecipient.id == canonical_id,
                 )
                 .with_for_update(read=True)
             )
-            if recipient is None:
+            now = await self._now()
+            eligible = await self.session.scalar(
+                self._candidate_recipients(vacancy_id, now)
+                .where(ContactRecipient.id == canonical_id)
+                .with_only_columns(ContactRecipient.id)
+            )
+            if recipient is None or eligible is None:
                 raise _recipient_missing()
             channels = await self._channels(recipient.id)
             selected = next((c for c in channels if c.channel == channel and c.show_address), None)
@@ -699,6 +716,7 @@ class RecruiterContactsService:
                 )
                 .limit(1)
             )
+            limit = await self._contact_limit()
             window = await self._window(now, preferred)
             quota = await self._quota(window, limit)
         legacy = None
