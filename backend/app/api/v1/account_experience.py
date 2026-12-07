@@ -4,6 +4,7 @@ from fastapi import APIRouter, Depends
 
 from app.api.deps import PrincipalDep, SessionDep
 from app.schemas.account_experience import (
+    OnboardingEventIn,
     OnboardingOut,
     OnboardingPatch,
     PreferencesInitializePatch,
@@ -42,3 +43,13 @@ async def get_onboarding(service: ExperienceDep) -> OnboardingOut:
 @router.patch("/onboarding", summary="Пропустить или возобновить обучение")
 async def patch_onboarding(data: OnboardingPatch, service: ExperienceDep) -> OnboardingOut:
     return await service.patch_onboarding(data)
+
+
+@router.post("/onboarding/actions", summary="Отметить действие в обучении своей роли")
+async def record_onboarding_event(data: OnboardingEventIn, service: ExperienceDep) -> OnboardingOut:
+    """Работодатель отмечает копирование ссылки на опубликованную вакансию своей компании.
+    Кандидат отмечает открытие полученного ответа на свой отклик. Повтор идемпотентен.
+    При несовместимой роли или отсутствии членства возвращается 403, при чужом,
+    отсутствующем или неподходящем источнике — 404.
+    """
+    return await service.record_onboarding_event(data)
