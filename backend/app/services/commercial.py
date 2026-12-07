@@ -489,6 +489,7 @@ class CommercialService:
         key = actor.key
         if not re.fullmatch(r"[\x21-\x7e]{1,128}", idempotency_key):
             raise AppError("invalid idempotency key")
+        _require_test_billing()
         await _scope_lock(self.session, key)
         async with _billing_runtime(self.session, self.principal.user_id):
             subject = await _subject(self.session, key)
@@ -502,7 +503,6 @@ class CommercialService:
                 if price.id != price_id:
                     raise ConflictError("idempotency key was used for different checkout terms")
             else:
-                _require_test_billing()
                 if not actor.checkout_eligible:
                     raise ForbiddenError("checkout is not available for this company")
                 subscription = await _subscription(

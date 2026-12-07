@@ -139,10 +139,11 @@ async def test_company_scope_isolation_and_disabled_mode(client, db, settings, m
     other_company = bearer(await register_employer(client))
     catalog = (await client.get(BASE + "/catalog", headers=company)).json()
     price = next(plan for plan in catalog["plans"] if plan["amount_minor"] > 0)
+    checkout_headers = {**company, "Idempotency-Key": str(uuid4())}
     attempt = await client.post(
         BASE + "/checkout",
         json={"price_id": price["price_id"]},
-        headers={**company, "Idempotency-Key": str(uuid4())},
+        headers=checkout_headers,
     )
     assert attempt.status_code == 200, attempt.text
     assert (
@@ -163,12 +164,13 @@ async def test_company_scope_isolation_and_disabled_mode(client, db, settings, m
     monkeypatch.setenv("ITMATCH_B_TEST_BILLING", "1")
     with monkeypatch.context() as production:
         production.setattr(settings, "app_env", "prod")
-        disabled = await client.post(
-            BASE + "/checkout",
-            json={"price_id": price["price_id"]},
-            headers={**company, "Idempotency-Key": str(uuid4())},
-        )
-        assert disabled.status_code == 503
+        for headers in (checkout_headers, {**company, "Idempotency-Key": str(uuid4())}):
+            disabled = await client.post(
+                BASE + "/checkout", json={"price_id": price["price_id"]}, headers=headers
+            )
+            assert disabled.status_code == 503
+            assert disabled.json()["error"]["code"] == "service_unavailable"
+    assert (await client.get(read, headers=company)).json() == attempt.json()
     async with db.sessionmaker() as session:
         await session.execute(
             update(CompanyMember)
