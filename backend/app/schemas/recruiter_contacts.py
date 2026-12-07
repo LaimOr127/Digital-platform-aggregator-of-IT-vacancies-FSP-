@@ -18,6 +18,21 @@ from app.core.errors import ErrorBody
 from app.models.recruiter_contacts import ContactChannelKind, ContactVisibility, RecipientKind
 
 
+class CandidateContactPolicyOut(BaseModel):
+    """Условия каталожного раскрытия на всех тарифах кандидата, включая Plus."""
+
+    model_config = ConfigDict(frozen=True)
+
+    owner_permission_required: Literal[True]
+    list_per_minute: int
+    reveal_per_minute: int
+
+
+CANDIDATE_CONTACT_POLICY = CandidateContactPolicyOut(
+    owner_permission_required=True, list_per_minute=60, reveal_per_minute=30
+)
+
+
 class RecipientConsentIn(BaseModel):
     """Пауза закрывает первое раскрытие. Видимость проверяется при каждом запросе."""
 
@@ -109,3 +124,11 @@ class ContactQuotaErrorBody(ErrorBody):
 
 class ContactQuotaErrorOut(BaseModel):
     error: ContactQuotaErrorBody
+
+
+class ContactRateErrorBody(ErrorBody):
+    code: Literal["rate_limited"]
+
+
+class ContactRateErrorOut(BaseModel):
+    error: ContactRateErrorBody

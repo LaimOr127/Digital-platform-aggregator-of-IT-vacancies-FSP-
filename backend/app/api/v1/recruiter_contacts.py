@@ -1,23 +1,27 @@
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Response
+from fastapi import APIRouter, Depends, Request, Response
 from fastapi.responses import JSONResponse
 
 from app.api.deps import CipherDep, PrincipalDep, SessionDep
-from app.core.errors import NotFoundError
+from app.core.errors import NotFoundError, RateLimitedError
+from app.core.ratelimit import Limiter
 from app.models.recruiter_contacts import ContactChannelKind, RecipientKind
 from app.schemas.recruiter_contacts import (
+    CANDIDATE_CONTACT_POLICY,
     ContactChannelIn,
     ContactDirectoryOut,
     ContactQuotaErrorBody,
     ContactQuotaErrorOut,
     ContactQuotaOut,
+    ContactRateErrorOut,
     ManagedRecipientOut,
     RecipientConsentIn,
     RevealContactIn,
     RevealedContactOut,
 )
+from app.services.access import Action, policy
 from app.services.recruiter_contacts import ContactQuotaExceededError, RecruiterContactsService
 
 router = APIRouter(tags=["recruiter contacts"])
@@ -33,6 +37,18 @@ def _service(
 
 
 ServiceDep = Annotated[RecruiterContactsService, Depends(_service)]
+
+
+def _rate_limit(operation: str, per_minute: int):
+    async def check(request: Request, principal: PrincipalDep) -> None:
+        policy.ensure(principal, Action.PROFILE_MANAGE_OWN)
+        limiter: Limiter = request.app.state.rate_limiter
+        if not await limiter.hit(
+            f"recruiter-contacts:{operation}:{principal.user_id}", per_minute, 60
+        ):
+            raise RateLimitedError("Слишком много запросов к каталогу контактов")
+
+    return Depends(check)
 
 
 @router.get(_MANAGE, operation_id="getRecruiterContacts")
@@ -64,7 +80,12 @@ async def remove_channel(
     return await service.remove_channel(kind, channel)
 
 
-@router.get(_DIRECTORY, operation_id="listVacancyRecruiterContacts")
+@router.get(
+    _DIRECTORY,
+    operation_id="listVacancyRecruiterContacts",
+    dependencies=[_rate_limit("list", CANDIDATE_CONTACT_POLICY.list_per_minute)],
+    responses={429: {"model": ContactRateErrorOut, "description": "Превышена частота просмотров"}},
+)
 async def list_recipients(vacancy_id: UUID, service: ServiceDep) -> ContactDirectoryOut:
     """Вернуть доступных получателей вакансии и квоту. Предпросмотр не расходует квоту."""
     recipients = await service.list_recipients(vacancy_id)
@@ -81,7 +102,13 @@ async def get_quota(service: ServiceDep) -> ContactQuotaOut:
     _DIRECTORY + "/{recipient_id}/reveal",
     operation_id="revealRecruiterContact",
     response_model=RevealedContactOut,
-    responses={429: {"model": ContactQuotaErrorOut, "description": "Дневная квота исчерпана"}},
+    dependencies=[_rate_limit("reveal", CANDIDATE_CONTACT_POLICY.reveal_per_minute)],
+    responses={
+        429: {
+            "model": ContactQuotaErrorOut | ContactRateErrorOut,
+            "description": "Исчерпана дневная квота или превышена частота раскрытий",
+        },
+    },
 )
 async def reveal_contact(
     vacancy_id: UUID, recipient_id: UUID, data: RevealContactIn, service: ServiceDep

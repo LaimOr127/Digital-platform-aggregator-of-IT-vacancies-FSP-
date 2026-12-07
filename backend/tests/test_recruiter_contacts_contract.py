@@ -8,6 +8,8 @@ import pytest
 
 from app.api.v1 import recruiter_contacts
 from app.core.errors import ERROR_RESPONSES
+from app.core.ratelimit import RateLimiter
+from app.core.ratelimit_pg import PostgresRateLimiter
 from app.services.recruiter_contacts import RecruiterContactsService
 from tests.helpers import bearer, create_vacancy, register_candidate, register_employer
 
@@ -67,9 +69,15 @@ def test_contact_openapi(app):
     assert schema["ContactQuotaErrorBody"]["properties"]["quota"]["$ref"].endswith(
         "/ContactQuotaOut"
     )
-    assert paths[reveal]["post"]["responses"]["429"]["content"]["application/json"]["schema"][
-        "$ref"
-    ].endswith("/ContactQuotaErrorOut")
+    alternatives = paths[reveal]["post"]["responses"]["429"]["content"]["application/json"][
+        "schema"
+    ]["anyOf"]
+    assert {item["$ref"].split("/")[-1] for item in alternatives} == {
+        "ContactQuotaErrorOut",
+        "ContactRateErrorOut",
+    }
+    technical = paths[directory]["get"]["responses"]["429"]["content"]["application/json"]["schema"]
+    assert technical["$ref"].endswith("/ContactRateErrorOut")
     assert schema["RevealContactIn"]["additionalProperties"] is False
     assert set(schema["RevealContactIn"]["properties"]) == {"channel"}
 
@@ -218,3 +226,44 @@ async def test_quota_reports_actual_local_day_reset(client, monkeypatch):
     assert quota["remaining"] == 10
     assert quota["window_timezone"] == "America/New_York"
     assert quota["reset_at"] == "2026-03-09T04:00:00Z"
+
+
+async def exhaust_contact_rate(limiter, operation, account_id, limit):
+    key = f"recruiter-contacts:{operation}:{account_id}"
+    for _ in range(limit):
+        assert await limiter.hit(key, limit, 60)
+
+
+async def test_technical_rate_limits_are_per_account_and_operation(
+    client, app, db, pg_app_url, monkeypatch
+):
+    token = await register_candidate(client)
+    candidate = bearer(token)
+    other = bearer(await register_candidate(client))
+    account_id = app.state.tokens.decode_access(token).user_id
+    employer = await register_employer(client)
+    directory = await publish(client, employer)
+    recipient = await configure_contact(client, employer, "limited@example.org")
+    reveal = f"{directory}/{recipient}/reveal"
+    limiter = (
+        PostgresRateLimiter(db.engine, clock=lambda: 0.0)
+        if pg_app_url
+        else RateLimiter(clock=lambda: 0.0)
+    )
+    monkeypatch.setattr(app.state, "rate_limiter", limiter)
+    await exhaust_contact_rate(limiter, "reveal", account_id, 30)
+    assert (await client.get(directory, headers=candidate)).status_code == 200
+    denied = await client.post(reveal, headers=candidate, json={"channel": "email"})
+    assert denied.status_code == 429 and denied.json()["error"]["code"] == "rate_limited"
+    assert "quota" not in denied.json()["error"] and "limited@example.org" not in denied.text
+    assert (await client.get(QUOTA, headers=candidate)).json()["remaining"] == 10
+    key = f"recruiter-contacts:list:{account_id}"
+    for _ in range(59):
+        assert await limiter.hit(key, 60, 60)
+    directory_denied = await client.get(directory, headers=candidate)
+    assert (
+        directory_denied.status_code == 429
+        and directory_denied.json()["error"]["code"] == "rate_limited"
+    )
+    assert (await client.get(directory, headers=other)).status_code == 200
+    assert (await client.post(reveal, headers=other, json={"channel": "email"})).status_code == 200
