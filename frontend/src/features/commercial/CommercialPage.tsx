@@ -80,7 +80,20 @@ export function CommercialSession({ accountKey, locale = "ru" }: { accountKey: s
   const periodEnd = subscription?.period_end;
   useEffect(() => {
     if (!periodEnd || Date.parse(periodEnd) <= Date.now()) return;
-    const timer = window.setTimeout(() => void refresh(), Math.min(2_147_483_647, Math.max(1000, Date.parse(periodEnd) - Date.now())));
+    const deadline = Date.parse(periodEnd);
+    let timer: number;
+    const checkDeadline = () => {
+      const remaining = deadline - Date.now();
+      if (remaining > 0) {
+        timer = window.setTimeout(checkDeadline, Math.min(2_147_483_647, remaining));
+      } else if (inFlight.current) {
+        // A pre-expiry response must not consume the deadline refresh.
+        timer = window.setTimeout(checkDeadline, 1000);
+      } else {
+        void refresh();
+      }
+    };
+    checkDeadline();
     return () => window.clearTimeout(timer);
   }, [periodEnd, refresh]);
 

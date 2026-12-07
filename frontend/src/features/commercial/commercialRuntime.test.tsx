@@ -102,4 +102,63 @@ describe("commercial API flow", () => {
     expect(screen.getByText("Plus не действует")).toBeInTheDocument();
     expect(screen.getByText("Истекла")).toBeInTheDocument();
   });
+
+  it("waits through the timer limit and refreshes rights at the end of a 30-day period", async () => {
+    vi.useFakeTimers();
+    const duration = 30 * 24 * 60 * 60 * 1000;
+    const end = Date.now() + duration;
+    const fetch = serveRoutes(routes(() => Date.now() < end ? { ...subscription, plan: "plus", status: "active", period_end: new Date(end).toISOString() } : { ...subscription, status: "expired", period_end: new Date(end).toISOString() }));
+    const rightsReads = () => fetch.mock.calls.filter(([url]) => url.endsWith("/rights")).length;
+    await act(async () => { render(<CommercialSession accountKey="qa" />); });
+    await act(async () => { await vi.advanceTimersByTimeAsync(2_147_483_647); });
+    expect(rightsReads()).toBe(1);
+    expect(screen.getByText("Plus действует")).toBeInTheDocument();
+    await act(async () => { await vi.advanceTimersByTimeAsync(duration - 2_147_483_647 - 1); });
+    expect(rightsReads()).toBe(1);
+    await act(async () => { await vi.advanceTimersByTimeAsync(1); });
+    expect(rightsReads()).toBe(2);
+    expect(screen.getByText("Plus не действует")).toBeInTheDocument();
+    expect(screen.getByText("Истекла")).toBeInTheDocument();
+  });
+
+  it("refreshes after an in-flight pre-expiry response finishes past period_end", async () => {
+    vi.useFakeTimers();
+    const end = Date.now() + 2000;
+    const fetch = serveRoutes(routes(() => Date.now() < end ? { ...subscription, plan: "plus", status: "active", period_end: new Date(end).toISOString() } : { ...subscription, status: "expired", period_end: new Date(end).toISOString() }));
+    const respond = fetch.getMockImplementation()!;
+    let finish!: () => void;
+    const heldResponse = new Promise<void>((resolve) => { finish = resolve; });
+    let rightsReads = 0;
+    fetch.mockImplementation(async (url, init) => {
+      const response = await respond(url, init);
+      if (url.endsWith("/rights") && ++rightsReads === 2) await heldResponse;
+      return response;
+    });
+    await act(async () => { render(<CommercialSession accountKey="qa" />); });
+    await act(async () => { await vi.advanceTimersByTimeAsync(1000); window.dispatchEvent(new Event("focus")); });
+    expect(rightsReads).toBe(2);
+    await act(async () => { await vi.advanceTimersByTimeAsync(1000); });
+    expect(rightsReads).toBe(2);
+    await act(async () => { finish(); });
+    await act(async () => { await vi.advanceTimersByTimeAsync(1000); });
+    expect(rightsReads).toBe(3);
+    expect(screen.getByText("Plus не действует")).toBeInTheDocument();
+  });
+
+  it("cancels the old deadline when the period changes and clears the next timer on unmount", async () => {
+    vi.useFakeTimers();
+    const duration = 30 * 24 * 60 * 60 * 1000;
+    let end = Date.now() + duration;
+    const fetch = serveRoutes(routes(() => ({ ...subscription, plan: "plus", status: "active", period_end: new Date(end).toISOString() })));
+    let page!: ReturnType<typeof render>;
+    await act(async () => { page = render(<CommercialSession accountKey="qa" />); });
+    end += duration;
+    await act(async () => { window.dispatchEvent(new Event("focus")); });
+    const reads = fetch.mock.calls.length;
+    await act(async () => { await vi.advanceTimersByTimeAsync(duration); });
+    expect(fetch.mock.calls).toHaveLength(reads);
+    page.unmount();
+    await act(async () => { await vi.advanceTimersByTimeAsync(duration); });
+    expect(fetch.mock.calls).toHaveLength(reads);
+  });
 });
