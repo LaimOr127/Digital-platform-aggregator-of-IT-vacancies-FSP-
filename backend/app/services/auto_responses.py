@@ -1,7 +1,7 @@
 """Внутренние автоотклики. Границы транзакций принадлежат HTTP и worker."""
 
 import uuid
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from enum import StrEnum
@@ -37,6 +37,8 @@ from app.repositories.candidates import CandidateProfileRepository
 from app.services.access import Action, Principal, policy
 from app.services.applications.candidate import OpenApplicationPairError, write_candidate_response
 from app.services.applications.common import ContactsRequiredError
+from app.services.commercial import candidate_plus_active
+from app.services.recruiter_contacts import _lock_candidate
 
 PREVIEW_TTL = timedelta(minutes=10)
 PREVIEW_SIZE = 50
@@ -54,6 +56,7 @@ class AutoResponseReason(StrEnum):
     OPEN_COMPANY_PAIR = "open_company_pair"
     STALE_PROFILE = "stale_profile"
     CONSENT_REVOKED = "consent_revoked"
+    PLAN_INACTIVE = "plan_inactive"
     BUDGET_EXHAUSTED = "budget_exhausted"
     SUPERSEDED = "superseded"
     PAUSED = "paused"
@@ -106,6 +109,7 @@ class AutoResponseRules(BaseModel):
 class PreviewItem:
     vacancy_id: uuid.UUID
     reason: AutoResponseReason | None
+    title: str
 
 
 @dataclass(frozen=True)
@@ -207,6 +211,7 @@ class AutoResponseService:
         *,
         clock: Callable[[], datetime] = lambda: datetime.now(UTC),
         lease: timedelta = timedelta(minutes=2),
+        entitled: Callable[[AsyncSession, uuid.UUID], Awaitable[bool]] = candidate_plus_active,
     ) -> None:
         if lease <= timedelta(0):
             raise ValueError("lease must be positive")
@@ -214,12 +219,15 @@ class AutoResponseService:
         self.cipher = cipher
         self.clock = clock
         self.lease = lease
+        self.entitled = entitled
         self.repo = AutoResponseRepository(session)
 
     async def preview(
         self, actor_id: uuid.UUID, rules: AutoResponseRules, expected_profile_version: int
     ) -> PreviewResult:
         user, profile, settings = await self._lock_actor(actor_id)
+        if not await self.entitled(self.session, actor_id):
+            raise ForbiddenError("Auto responses require an active Plus subscription")
         consent = self._consent(user)
         if consent is None:
             raise ForbiddenError("auto response consent required")
@@ -253,6 +261,7 @@ class AutoResponseService:
                     if vacancy.company_id in open_pairs
                     else None
                 ),
+                vacancy.title,
             )
             for vacancy, facts in preview_rows
         ]
@@ -294,6 +303,8 @@ class AutoResponseService:
 
     async def enable(self, actor_id: uuid.UUID, preview_id: uuid.UUID) -> EnableResult:
         user, profile, settings = await self._lock_actor(actor_id)
+        if not await self.entitled(self.session, actor_id):
+            raise ForbiddenError("Auto responses require an active Plus subscription")
         preview = await self.session.scalar(
             select(AutoResponsePreview).where(
                 AutoResponsePreview.id == preview_id, AutoResponsePreview.profile_id == profile.id
@@ -437,6 +448,12 @@ class AutoResponseService:
             return ProcessOutcome.LEASE_LOST
         if target is None:
             return self._skip(intent, AutoResponseReason.VACANCY_UNAVAILABLE, now)
+        entitled = await self.entitled(self.session, owner_id)
+        now = self._now()
+        if not self._owns_lease(intent, claim_token, now):
+            return ProcessOutcome.LEASE_LOST
+        if not entitled:
+            return self._skip(intent, AutoResponseReason.PLAN_INACTIVE, now)
         vacancy, company, facts = target
         reason = _available(vacancy, company, now) or _match(vacancy, facts, rules)
         if reason is not None:
@@ -480,6 +497,8 @@ class AutoResponseService:
     ) -> tuple[User, CandidateProfile, AutoResponseSettings | None]:
         if not worker:
             self._require_context(actor_id)
+        # Commercial and client API operations take the account lock before user rows.
+        await _lock_candidate(self.session, actor_id)
         # Deletion locks the user before cascading to the profile. Manual response locks
         # only the profile and takes a user FK KEY SHARE, compatible with our user lock.
         user = await self.repo.lock_user(actor_id)

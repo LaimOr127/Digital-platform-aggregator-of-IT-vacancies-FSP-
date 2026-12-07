@@ -25,6 +25,7 @@ from app.repositories.fsp import claim_due_links
 from app.repositories.interviews import expire_overdue as expire_interviews
 from app.repositories.offers import expire_overdue
 from app.services.access import Principal
+from app.services.auto_responses import AutoResponseService
 from app.services.fsp_sync import FspSyncer, backoff
 from app.services.outbox import OutboxDelivery
 from app.services.profile_import import FspImportService
@@ -189,6 +190,25 @@ class OutboxJob(Job):
                 return total
 
 
+class AutoResponseJob(Job):
+    name, interval_seconds = "auto-responses", 5
+
+    def __init__(self, db: Database, cipher: FieldCipher) -> None:
+        self.db = db
+        self.cipher = cipher
+
+    async def run(self) -> None:
+        async with self.db.sessionmaker.begin() as session:
+            await set_rls_context(session, None, SYSTEM_ROLE)
+            claims = await AutoResponseService(session, self.cipher).claim_due(limit=10)
+        for claim in claims:
+            async with self.db.sessionmaker.begin() as session:
+                await set_rls_context(session, None, SYSTEM_ROLE)
+                await AutoResponseService(session, self.cipher).process_claim(
+                    claim.job_id, claim.claim_token
+                )
+
+
 class ProfileImportJob(Job):
     name, interval_seconds = "profile-import", 5
 
@@ -289,5 +309,6 @@ def build_jobs(
         *([FspSyncJob(db, client, sync_every)] if client is not None else []),
         OfferExpiryJob(db),
         OutboxJob(db, cipher, notifier, settings.public_url),
+        *([AutoResponseJob(db, cipher)] if settings.auto_response_daily_limit else []),
         *([RateLimitPurgeJob(db)] if settings.rate_limit_backend == "postgres" else []),
     ]

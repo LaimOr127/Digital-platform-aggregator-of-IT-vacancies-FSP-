@@ -8,6 +8,7 @@ import { useNews } from "../../lib/news";
 import { fspEnabled } from "../../lib/deployment";
 import { AppShell, type NavItem } from "../../ui/AppShell";
 import { ApplicationsInbox } from "./applications/ApplicationsInbox";
+import { AutoResponsesPage } from "./applications/AutoResponsesPage";
 import { VacancyBoard } from "./applications/VacancyBoard";
 import { AssessmentPage } from "./assessment/AssessmentPage";
 import { FspPage } from "./fsp/FspPage";
@@ -31,7 +32,7 @@ const NEWS_PATHS = {
   offers: "/app/offers",
 };
 
-function nav(news: Record<string, boolean>, copy: ReturnType<typeof useLocale>["messages"]["nav"]): NavItem[] {
+function nav(news: Record<string, boolean>, copy: ReturnType<typeof useLocale>["messages"]["nav"], auto: string): NavItem[] {
   const item = (to: string, label: string, end?: boolean): NavItem => ({ to, label, end, dot: news[to] });
   return [
     {
@@ -50,6 +51,7 @@ function nav(news: Record<string, boolean>, copy: ReturnType<typeof useLocale>["
         item("/app/vacancies", copy.vacancies),
         item("/app/applications", copy.invitations),
         item("/app/responses", copy.responses),
+        item("/app/auto-responses", auto),
         item("/app/interviews", copy.interviews),
         item("/app/offers", copy.offers),
         item("/app/insights", copy.insights),
@@ -68,7 +70,7 @@ function CandidateRoutes({ actorId }: { actorId: string }) {
   const news = useNews("candidate", candidateApi.updates, candidateApi.markSeen, NEWS_PATHS);
   const [files] = useState(() => new Map<string, MemoryFiles>());
   return (
-    <AppShell nav={[...nav(news, messages.nav), { to: "/app/plans", label: commercialCopy[locale].plans }]}>
+    <AppShell nav={[...nav(news, messages.nav, locale === "en" ? "Auto-apply" : "Автоотклики"), { to: "/app/plans", label: commercialCopy[locale].plans }]}>
       <Routes>
         <Route element={<ImportWorkspace actorId={actorId} files={files} />}>
           <Route index element={<></>} />
@@ -80,6 +82,7 @@ function CandidateRoutes({ actorId }: { actorId: string }) {
         <Route path="assessment" element={<AssessmentPage />} />
         <Route path="applications" element={<ApplicationsInbox direction="invitation" />} />
         <Route path="responses" element={<ApplicationsInbox direction="response" />} />
+        <Route path="auto-responses" element={<AutoResponsesPage actorId={actorId} />} />
         <Route path="vacancies/:vacancyId?" element={<VacancyBoard />} />
         {fspEnabled && <Route path="fsp" element={<FspPage />} />}
         <Route path="insights" element={<InsightsPage />} />

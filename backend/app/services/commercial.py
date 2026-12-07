@@ -322,6 +322,21 @@ async def _subscription(
     )
 
 
+async def candidate_plus_active(session: AsyncSession, user_id: uuid.UUID) -> bool:
+    """Serialize the check with subscription changes until the caller commits."""
+    key = _Scope(BillingScope.CANDIDATE_ACCOUNT, user_id)
+    await _scope_lock(session, key)
+    async with _billing_runtime(session, user_id):
+        subject = await _subject(session, key)
+        if subject is None:
+            return False
+        end = await session.scalar(
+            select(CommercialSubscription.period_end)
+            .where(CommercialSubscription.subject_id == subject.id)
+        )
+        return end is not None and as_aware(end) > datetime.now(UTC)
+
+
 async def _projection(session: AsyncSession, subject: CommercialSubject) -> int | None:
     latest = (
         await session.execute(

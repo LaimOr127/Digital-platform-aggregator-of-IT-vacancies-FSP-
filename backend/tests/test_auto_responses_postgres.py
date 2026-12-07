@@ -88,7 +88,12 @@ async def _service(
         await set_rls_context(
             session, actor.user_id if actor else None, actor.role if actor else SYSTEM_ROLE
         )
-        yield AutoResponseService(session, cipher, clock=clock, lease=LEASE)
+        async def test_entitlement(_session, _actor_id):
+            return True
+
+        yield AutoResponseService(
+            session, cipher, clock=clock, lease=LEASE, entitled=test_entitlement
+        )
 
 
 async def _candidate(db, cipher, *, contacts=True) -> Principal:
