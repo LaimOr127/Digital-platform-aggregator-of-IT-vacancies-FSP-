@@ -4,7 +4,15 @@ from typing import Annotated, Literal
 from urllib.parse import unquote, urlsplit
 from uuid import UUID
 
-from pydantic import AfterValidator, BaseModel, ConfigDict, Field, HttpUrl, model_validator
+from pydantic import (
+    AfterValidator,
+    BaseModel,
+    ConfigDict,
+    Field,
+    HttpUrl,
+    SecretStr,
+    model_validator,
+)
 
 from app.schemas.auth import MfaChallengeOut, TokenOut
 
@@ -40,6 +48,10 @@ class ExternalStartIn(IdentityDTO):
 
 class ExternalLoginIn(ExternalStartIn):
     """Вход без привязки и без выдачи прав импорта."""
+
+
+class ExternalLinkStartIn(ExternalStartIn):
+    current_password: SecretStr = Field(min_length=1, max_length=128, exclude=True, repr=False)
 
 
 class ExternalChallengeOut(IdentityDTO):

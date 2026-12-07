@@ -1,19 +1,24 @@
 """Контракт штатного приложения и HTTP-границы на синтетических данных, без provider HTTP."""
 
 import time
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, Mock
 from uuid import UUID, uuid4
 
 import pytest
+from pydantic import SecretStr
 
-from app.api.v1.external_identity import VerifiedLogin, get_login_operations
+from app.api.deps import PrincipalDep
+from app.api.v1.external_identity import VerifiedLogin, get_account_operations, get_login_operations
 from app.api.v1.import_batches import get_batch_operations
 from app.core import totp
+from app.core.errors import WrongPasswordError
 from app.main import create_app
+from app.models.enums import UserRole
 from app.schemas.external_identity import (
     ExternalChallengeOut,
     ExternalFlowDenied,
     ExternalFlowDeniedOut,
+    ExternalLinkStartIn,
 )
 from app.schemas.import_batches import (
     ImportApplyOut,
@@ -22,7 +27,8 @@ from app.schemas.import_batches import (
     ImportConflictOut,
     ProfileVersionConflict,
 )
-from tests.helpers import bearer, new_admin, register_candidate, register_employer
+from app.services.auth import AuthService, MfaChallenge, TokenPair
+from tests.helpers import PASSWORD, bearer, new_admin, register_candidate, register_employer
 
 API = "/api/v1"
 BATCH = API + "/candidate/import/batches"
@@ -102,6 +108,23 @@ def test_registered_operations_and_errors():
     }
     assert schemas["ImportApplyIn"]["properties"]["expected_profile_version"]["type"] == "string"
     assert schemas["ExternalProofIn"]["additionalProperties"] is False
+    for path, model in (
+        (LINK + "/start", "ExternalLinkStartIn"),
+        (LOGIN + "/start", "ExternalLoginIn"),
+        (GRANT + "/start", "ExternalStartIn"),
+        (GRANT, "LocalImportGrantIn"),
+        *((path + "/complete", "ExternalProofIn") for path in (LOGIN, LINK, GRANT)),
+    ):
+        body = paths[path]["post"]["requestBody"]["content"]["application/json"]["schema"]
+        assert body["$ref"] == REF + model
+        assert schemas[model]["additionalProperties"] is False
+        assert ("current_password" in schemas[model]["properties"]) == (path == LINK + "/start")
+    link_start = schemas["ExternalLinkStartIn"]
+    assert set(link_start["required"]) == {"provider", "current_password"}
+    password = link_start["properties"]["current_password"]
+    assert password["writeOnly"] and password["format"] == "password"
+    assert (password["minLength"], password["maxLength"]) == (1, 128)
+    assert "requestBody" not in paths[LINK + "/{identity_id}"]["delete"]
     for suffix, method, original, model in (
         ("candidate/import/capabilities", "get", "capabilities", "ImportCapabilitiesOut"),
         ("candidate/import/resume", "post", "from_resume", "ProfileDraftOut"),
@@ -129,12 +152,28 @@ def test_registered_operations_and_errors():
     }
 
 
-async def test_scoped_contract_and_unavailable_services(client):
+def _unavailable_for_principal(_principal: PrincipalDep) -> None:
+    return None
+
+
+async def test_scoped_contract_and_unavailable_services(client, app, monkeypatch):
     assert (await client.get(BATCH + "/capabilities")).status_code == 401
     employer = bearer(await register_employer(client))
     assert (await client.get(BATCH + "/capabilities", headers=employer)).status_code == 403
     headers = bearer(await register_candidate(client))
-    caps = await client.get(BATCH + "/capabilities", headers=headers)
+    with monkeypatch.context() as unavailable:
+        overrides = app.dependency_overrides
+        unavailable.setitem(overrides, get_batch_operations, _unavailable_for_principal)
+        unavailable.setitem(overrides, get_account_operations, _unavailable_for_principal)
+        unavailable.setitem(overrides, get_login_operations, lambda: None)
+        caps = await client.get(BATCH + "/capabilities", headers=headers)
+        for path in [GRANT, LINK, f"{BATCH}/{uuid4()}"]:
+            res = await client.get(path, headers=headers)
+            assert res.status_code == 503
+            assert res.json()["error"]["code"] == "service_unavailable"
+        res = await client.post(LOGIN + "/start", json={"provider": "test"})
+        assert res.status_code == 503
+        assert "set-cookie" not in res.headers
     assert caps.status_code == 200
     sources = {v["kind"]: v for v in caps.json()["sources"]}
     assert set(sources) == {
@@ -151,17 +190,10 @@ async def test_scoped_contract_and_unavailable_services(client):
     assert sources["file"]["max_bytes"] == 5242880
     assert sources["file"]["formats"] == ["pdf", "docx"]
     assert sources["linkedin"]["reason"] == "provider_access_unconfirmed"
-    for path in [GRANT, LINK, f"{BATCH}/{uuid4()}"]:
-        res = await client.get(path, headers=headers)
-        assert res.status_code == 503
-        assert res.json()["error"]["code"] == "service_unavailable"
-    res = await client.post(LOGIN + "/start", json={"provider": "test"})
-    assert res.status_code == 503
-    assert "set-cookie" not in res.headers
     assert (await client.post(GRANT, headers=headers, json={"provider": "hh"})).status_code == 422
 
 
-async def test_selection_boundaries_and_replay_contract(client, app):
+async def test_selection_boundaries_and_replay_contract(client, app, monkeypatch):
     headers = {**bearer(await register_candidate(client)), "Idempotency-Key": "local-example"}
     item = {"kind": "file", "item_id": str(uuid4())}
     for items in (
@@ -170,11 +202,15 @@ async def test_selection_boundaries_and_replay_contract(client, app):
         [{"kind": "fsp", "item_id": str(uuid4())}, {"kind": "fsp", "item_id": str(uuid4())}],
     ):
         assert (await client.post(BATCH, json={"items": items}, headers=headers)).status_code == 422
-    assert (
-        await client.post(
-            BATCH, json={"items": [item, {**item, "item_id": str(uuid4())}]}, headers=headers
+    with monkeypatch.context() as unavailable:
+        unavailable.setitem(
+            app.dependency_overrides, get_batch_operations, _unavailable_for_principal
         )
-    ).status_code == 503
+        assert (
+            await client.post(
+                BATCH, json={"items": [item, {**item, "item_id": str(uuid4())}]}, headers=headers
+            )
+        ).status_code == 503
     batch_id, option_id = uuid4(), uuid4()
     url = f"{BATCH}/{batch_id}/apply"
     payload = {
@@ -261,18 +297,29 @@ async def test_external_login_browser_binding_and_admin_mfa(client, app, db):
         assert "SameSite=strict" in res.headers["set-cookie"]
     bindings = [call.args[2] for call in port.begin.await_args_list]
     assert bindings[0] != bindings[1]
-    port.login.return_value = VerifiedLogin(admin.id, dest)
+    async with db.sessionmaker() as session:
+        result = await AuthService(session, app.state.tokens, app.state.cipher).login(
+            admin.email, PASSWORD
+        )
+    assert isinstance(result, MfaChallenge)
+    port.login.return_value = VerifiedLogin(UserRole.ADMIN, dest, result)
     body = {"operation_id": str(ids[0]), "state": "synthetic-state", "code": "synthetic-code"}
     res = await client.post(LOGIN + "/complete", json={**body, "issuer": "spoofed"})
     assert res.status_code == 422 and "synthetic-code" not in res.text
+    port.login.assert_not_awaited()
     for operation_id, binding in zip(ids, bindings, strict=True):
         body["operation_id"] = str(operation_id)
         res = await client.post(LOGIN + "/complete", json=body)
         assert res.status_code == 200
         assert res.json()["next"] == "/admin" and res.json()["result"]["mfa_required"]
-        assert "access_token" not in res.text and "refresh_token=" not in res.headers["set-cookie"]
+        assert res.json()["result"]["mfa_token"] == result.mfa_token
+        assert "access_token" not in res.text
+        assert all(
+            cookie.startswith("external_flow_") for cookie in res.headers.get_list("set-cookie")
+        )
         assert port.login.await_args.args[1] == binding
         assert (await client.post(LOGIN + "/complete", json=body)).status_code == 400
+    assert port.login.await_count == len(ids)
     challenge = res.json()["result"]["mfa_token"]
     setup = await client.post(
         API + "/auth/2fa/setup",
@@ -292,7 +339,7 @@ async def test_external_login_browser_binding_and_admin_mfa(client, app, db):
     assert (await client.post(API + "/auth/2fa/verify", json=proof)).status_code == 401
 
 
-async def test_candidate_external_session_refresh_and_original_destination(client, app):
+async def test_candidate_external_session_refresh_and_original_destination(client, app, db):
     user = await client.get(API + "/auth/me", headers=bearer(await register_candidate(client)))
     client.cookies.clear()
     dest = f"/app/imports/{uuid4()}"
@@ -301,7 +348,12 @@ async def test_candidate_external_session_refresh_and_original_destination(clien
     port.begin.return_value = ExternalChallengeOut(
         operation_id=op, authorization_url="https://oidc.example.test/authorize"
     )
-    port.login.return_value = VerifiedLogin(UUID(user.json()["id"]), dest)
+    async with db.sessionmaker() as session:
+        result = await AuthService(session, app.state.tokens, app.state.cipher).login(
+            user.json()["email"], PASSWORD
+        )
+    assert isinstance(result, TokenPair)
+    port.login.return_value = VerifiedLogin(UserRole.CANDIDATE, dest, result)
     app.dependency_overrides[get_login_operations] = lambda: port
     start = await client.post(LOGIN + "/start", json={"provider": "test", "next": dest})
     assert start.status_code == 200
@@ -310,6 +362,10 @@ async def test_candidate_external_session_refresh_and_original_destination(clien
         json={"operation_id": str(op), "state": "synthetic", "code": "synthetic"},
     )
     assert complete.status_code == 200 and complete.json()["next"] == dest
+    port.login.assert_awaited_once()
+    assert complete.json()["result"]["access_token"] == result.access_token
+    assert client.cookies["refresh_token"] == result.refresh_token
+    assert result.refresh_token not in complete.text
     cookies = complete.headers.get_list("set-cookie")
     assert any(
         v.startswith("refresh_token=") and "HttpOnly" in v and "Path=/api/v1/auth" in v
@@ -411,6 +467,57 @@ async def test_read_partial_snapshot_and_retry(client, app):
     assert args[:2] == (batch, fsp) and args[2].expected_attempt_id == items[2]["attempt_id"]
 
 
+async def test_current_password_is_private_to_authenticated_link_start(client, app, caplog):
+    port = AsyncMock()
+    factory = Mock(return_value=port)
+    app.state.external_identity_operations = factory
+    secret = uuid4().hex
+    credentials = {"provider": "example", "current_password": secret}
+    res = await client.post(LINK + "/start", json=credentials)
+    assert res.status_code == 401 and secret not in res.text
+    factory.assert_not_called()
+
+    headers = bearer(await register_candidate(client))
+    user = (await client.get(API + "/auth/me", headers=headers)).json()
+    proof = {"operation_id": str(uuid4()), "state": "synthetic", "code": "synthetic"}
+    for path, body in (
+        (LINK + "/start", {"provider": "example"}),
+        (LINK + "/start", credentials | {"current_password": ""}),
+        (LINK + "/start", credentials | {"current_password": secret * 4 + "x"}),
+        (LOGIN + "/start", credentials),
+        (GRANT + "/start", credentials),
+        (GRANT, credentials | {"provider": "file"}),
+        *(
+            (path + "/complete", proof | {"current_password": secret})
+            for path in (LOGIN, LINK, GRANT)
+        ),
+    ):
+        res = await client.post(path, headers=headers, json=body)
+        assert res.status_code == 422 and secret not in res.text
+        assert res.json()["error"]["details"][0]["loc"] == ["body", "current_password"]
+    assert port.mock_calls == []
+    port.begin.side_effect = WrongPasswordError()
+    res = await client.post(LINK + "/start", headers=headers, json=credentials)
+    assert res.status_code == 403
+    assert res.json() == {"error": {"code": "wrong_password", "message": "неверный пароль"}}
+    assert "set-cookie" not in res.headers
+    port.begin.assert_awaited_once()
+    purpose, data, binding = port.begin.await_args.args
+    assert purpose == "link" and binding and binding != secret
+    assert factory.call_args.args[1].user_id == UUID(user["id"])
+    assert isinstance(data, ExternalLinkStartIn) and isinstance(data.current_password, SecretStr)
+    assert data.current_password.get_secret_value() == secret
+    assert "current_password" not in data.model_dump() and secret not in repr(data)
+
+    port.begin.side_effect = None
+    port.begin.return_value = ExternalChallengeOut(
+        operation_id=uuid4(), authorization_url="https://oidc.example.test/authorize"
+    )
+    res = await client.post(LINK + "/start", headers=headers, json=credentials)
+    assert res.status_code == 200 and res.json() == port.begin.return_value.model_dump(mode="json")
+    assert secret not in res.text and secret not in str(res.headers) and secret not in caplog.text
+
+
 async def test_link_requires_session_before_denied_exchange(client, app):
     headers = bearer(await register_candidate(client))
     operation_id = uuid4()
@@ -421,7 +528,9 @@ async def test_link_requires_session_before_denied_exchange(client, app):
     )
     next_path = f"/app/imports/{uuid4()}"
     start = await client.post(
-        LINK + "/start", headers=headers, json={"provider": "example", "next": next_path}
+        LINK + "/start",
+        headers=headers,
+        json={"provider": "example", "next": next_path, "current_password": PASSWORD},
     )
     assert start.status_code == 200
     body = {"operation_id": str(operation_id), "state": "synthetic", "error": "access_denied"}

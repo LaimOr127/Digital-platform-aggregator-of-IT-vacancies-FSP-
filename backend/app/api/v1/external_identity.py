@@ -1,7 +1,7 @@
 """Раздельные цели внешней авторизации. Браузер передаёт только результат обмена."""
 
 import secrets
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Annotated, Literal, Protocol
 from uuid import UUID
 
@@ -9,14 +9,8 @@ from fastapi import APIRouter, Depends, Request, Response
 from fastapi.responses import JSONResponse
 
 from app.api.deps import CipherDep, PrincipalDep, SessionDep, require
-from app.api.v1.auth import AuthLimited, AuthServiceDep, _respond
-from app.core.errors import (
-    AppError,
-    EmailNotVerifiedError,
-    ErrorOut,
-    ServiceUnavailableError,
-    UnauthorizedError,
-)
+from app.api.v1.auth import AuthLimited, _respond
+from app.core.errors import AppError, ErrorOut, ServiceUnavailableError
 from app.models.enums import UserRole
 from app.schemas.auth import MfaChallengeOut
 from app.schemas.external_identity import (
@@ -24,6 +18,7 @@ from app.schemas.external_identity import (
     ExternalFlowDeniedOut,
     ExternalIdentityOut,
     ExternalLinkCompleteOut,
+    ExternalLinkStartIn,
     ExternalLoginIn,
     ExternalLoginOut,
     ExternalProofIn,
@@ -33,7 +28,7 @@ from app.schemas.external_identity import (
     LocalImportGrantIn,
 )
 from app.services.access import Action, Principal
-from app.services.enrollment import mfa_stamp
+from app.services.auth import MfaChallenge, TokenPair
 
 router = APIRouter(tags=["external identity"], responses={503: {"model": ErrorOut}})
 LOGIN = "/auth/login/external"
@@ -48,8 +43,9 @@ FLOW_ERRORS = {403: {"model": ExternalFlowDeniedOut | ErrorOut}}
 class VerifiedLogin:
     """Результат одноразового intent и поиска проверенной пары issuer/subject."""
 
-    user_id: UUID
+    role: UserRole
     next: str | None
+    result: TokenPair | MfaChallenge = field(repr=False)
 
 
 class IdentityOperations(Protocol):
@@ -176,7 +172,6 @@ async def login_complete(
     request: Request,
     response: Response,
     service: LoginDep,
-    auth: AuthServiceDep,
 ):
     """Callback-страница возвращает operation_id, state и code или безопасный error.
     Проверка одноразового intent предшествует выдаче сессии или локального MFA challenge.
@@ -184,20 +179,11 @@ async def login_complete(
     proof = await _required(service).login(data, _binding(request, data))
     if isinstance(proof, ExternalFlowDeniedOut):
         return _finish(proof, data, request, response)
-    user = await auth.users.get(proof.user_id)
-    if user is None or not user.is_active:
-        raise UnauthorizedError("Вход недоступен")
-    if not user.email_verified:
-        raise EmailNotVerifiedError("Подтвердите почту текущего аккаунта")
-    next_path = _role_next(proof.next, user.role)
-    if user.role == UserRole.ADMIN:
-        await auth.audit.record("auth.mfa_challenge", user.id)
-        await auth.session.commit()
-        result = MfaChallengeOut(
-            mfa_token=auth.tokens.issue_mfa(user.id, mfa_stamp(user)), enrolled=user.totp_enabled
-        )
+    next_path = _role_next(proof.next, proof.role)
+    if isinstance(proof.result, MfaChallenge):
+        result = MfaChallengeOut(mfa_token=proof.result.mfa_token, enrolled=proof.result.enrolled)
     else:
-        result = _respond(request, response, await auth.complete_login(user))
+        result = _respond(request, response, proof.result)
     return _finish(ExternalLoginOut(result=result, next=next_path), data, request, response)
 
 
@@ -208,12 +194,16 @@ async def list_identities(service: AccountDep) -> list[ExternalIdentityOut]:
 
 @router.post(LINK + "/start", operation_id="startExternalLink")
 async def link_start(
-    data: ExternalStartIn,
+    data: ExternalLinkStartIn,
     request: Request,
     response: Response,
     service: AccountDep,
     principal: PrincipalDep,
 ) -> ExternalChallengeOut:
+    """Подтвердить текущий пароль локально перед созданием intent и началом OIDC.
+
+    Неверный пароль даёт 403 wrong_password без challenge.
+    """
     data.next = _role_next(data.next, principal.role)
     return await _begin("link", data, service, request, response)
 
