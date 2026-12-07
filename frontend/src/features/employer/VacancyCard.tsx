@@ -1,17 +1,19 @@
 import { useScreenCopy } from "../../i18n/useScreenCopy";
 import { CalendarClock, ClipboardList, Link2, MapPin, Pencil, Send, Trash2, XCircle } from "lucide-react";
 import { motion } from "motion/react";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import type { Vacancy } from "../../api/types";
 import { useFormats } from "../../i18n/useFormats";
 import { daysLeft } from "../../lib/format";
 import { vacancyTone } from "../../lib/tones";
 import { vacancyPath } from "../../lib/vacancyLink";
 import { Badge } from "../../ui/Badge";
-import { Button } from "../../ui/Button";
+import { Button, buttonClasses } from "../../ui/Button";
 import { Field, Input } from "../../ui/form";
 import { useToast } from "../../ui/Toast";
 import { useAction } from "../../ui/useAction";
+import { OnboardingActionError } from "../onboarding/OnboardingActionError";
+import { useOnboardingAction } from "../onboarding/useOnboardingAction";
 import { RENEW_SOON_DAYS, useCloseVacancy, usePublishVacancy } from "./hooks";
 import { Salary } from "../../ui/Salary";
 
@@ -42,19 +44,24 @@ export function VacancyCard({ vacancy: v, canPublish, onEdit, onDelete, onPrevie
   const editable = v.status !== "blocked";
   const left = v.status === "active" ? daysLeft(v.expires_at) : null;
   const renew = needsRenewal(v);
-  const shareable = canPublish && v.status === "active" && left !== 0;
+  const shareable = Boolean(v.id) && canPublish && v.status === "active" && left !== 0;
   const [manualShare, setManualShare] = useState(false);
+  const copyButton = useRef<HTMLButtonElement>(null);
+  const confirmation = useOnboardingAction("employer", "vacancy_link_copied");
   const notify = useToast();
   const shareUrl = shareable ? new URL(vacancyPath(v.id), window.location.origin).href : "";
 
   async function copyVacancyLink() {
+    if (!shareUrl) return;
     try {
       await navigator.clipboard.writeText(shareUrl);
-      setManualShare(false);
-      notify(t("Ссылка на вакансию скопирована"));
     } catch {
       setManualShare(true);
+      return;
     }
+    setManualShare(false);
+    notify(t("Ссылка на вакансию скопирована"));
+    confirmation.report(v.id);
   }
 
   return (
@@ -118,10 +125,10 @@ export function VacancyCard({ vacancy: v, canPublish, onEdit, onDelete, onPrevie
         {v.status === "blocked" && <span className="mr-auto text-sm text-danger">{t("Заблокирована модератором")}</span>}
         <div className="ml-auto flex flex-wrap gap-2">
           {shareable && (
-            <Button variant="secondary" size="sm" onClick={copyVacancyLink}>
+            <button type="button" ref={copyButton} className={buttonClasses("secondary", "sm")} onClick={copyVacancyLink}>
               <Link2 className="size-3.5" aria-hidden />
               {t("Скопировать ссылку")}
-            </Button>
+            </button>
           )}
           {v.specialization && (
             <Button variant="ghost" size="sm" onClick={() => onPreview(v)}>
@@ -164,6 +171,14 @@ export function VacancyCard({ vacancy: v, canPublish, onEdit, onDelete, onPrevie
         <Field label={t("Ссылка на вакансию")} hint={t("Скопируйте ссылку вручную")} className="mt-4">
           <Input readOnly autoFocus value={shareUrl} onFocus={(event) => event.currentTarget.select()} />
         </Field>
+      )}
+      {shareable && confirmation.failed && (
+        <div className="mt-3">
+          <OnboardingActionError onRetry={() => {
+            copyButton.current?.focus();
+            confirmation.retry();
+          }} />
+        </div>
       )}
     </motion.article>
   );

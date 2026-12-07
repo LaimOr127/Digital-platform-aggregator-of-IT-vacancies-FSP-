@@ -60,6 +60,7 @@ import type {
   OfferContacts,
   OfferCreate,
   OfferStatus,
+  OnboardingAction,
   OnboardingPatch,
   OnboardingProgress,
   Page,
@@ -117,6 +118,8 @@ export const accountApi = {
     api<AccountPreferences>("PATCH", "/account/preferences", { body }),
   onboarding: () => api<OnboardingProgress>("GET", "/account/onboarding"),
   updateOnboarding: (body: OnboardingPatch) => api<OnboardingProgress>("PATCH", "/account/onboarding", { body }),
+  recordOnboardingAction: (body: OnboardingAction, userId: string) =>
+    api<OnboardingProgress>("POST", "/account/onboarding/actions", { body, expectedSubject: userId, expectedStatus: 200 }),
 };
 
 export const fspApi = {

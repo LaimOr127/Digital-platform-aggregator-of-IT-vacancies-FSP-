@@ -1,7 +1,7 @@
 // Приглашения от компаний и мои отклики: условия, компания, способ связи, статусы.
 import { useScreenCopy } from "../../../i18n/useScreenCopy";
 import { Building2, Check, Inbox, Undo2, X } from "lucide-react";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { Link } from "react-router";
 import type { Application, ApplicationDirection } from "../../../api/types";
 import { useFormats } from "../../../i18n/useFormats";
@@ -13,6 +13,8 @@ import { Button, buttonClasses } from "../../../ui/Button";
 import { ConfirmDialog } from "../../../ui/ConfirmDialog";
 import { CursorListView } from "../../../ui/CursorListView";
 import { useAction } from "../../../ui/useAction";
+import { OnboardingActionError } from "../../onboarding/OnboardingActionError";
+import { useOnboardingAction } from "../../onboarding/useOnboardingAction";
 import { useAcceptInvitation, useDeclineInvitation, useMyApplications, useWithdrawResponse } from "./hooks";
 import { ExpandableText } from "../../../ui/ExpandableText";
 import { Salary } from "../../../ui/Salary";
@@ -128,25 +130,7 @@ function Row({ item, onAccept, onDecline, onWithdraw }: RowProps) {
       {item.direction === "invitation" && item.decline_reason && (
         <p className="mt-2 text-sm text-muted">{t("Причина отказа:") + " "}{item.decline_reason}</p>
       )}
-      {answerDate && (
-        <details className="mt-3">
-          <summary className="w-fit cursor-pointer rounded-lg px-2 py-2 text-sm font-medium text-accent">
-            {t("Ответ компании")}
-          </summary>
-          <div className="mt-2 space-y-2 rounded-xl border border-line bg-surface-2 px-4 py-3 text-sm">
-            <p>
-              <Badge tone={applicationTone[item.status]}>{labels.applicationStatus[item.status]}</Badge>
-              <span className="ml-2 text-muted">{formatDate(answerDate)}</span>
-            </p>
-            {item.status === "accepted" && item.contact_method && (
-              <p className="break-words">{t("Как связаться:") + " "}{item.contact_method}</p>
-            )}
-            {item.status === "declined" && item.decline_reason && (
-              <p className="whitespace-pre-line break-words">{t("Причина отказа:") + " "}{item.decline_reason}</p>
-            )}
-          </div>
-        </details>
-      )}
+      {answerDate && <CompanyAnswer item={item} date={answerDate} />}
       {open && (
         <div className="mt-4 flex flex-wrap gap-2 border-t border-line pt-4">
           {item.direction === "invitation" ? (
@@ -169,5 +153,38 @@ function Row({ item, onAccept, onDecline, onWithdraw }: RowProps) {
         </div>
       )}
     </article>
+  );
+}
+
+function CompanyAnswer({ item, date }: { item: Application; date: string }) {
+  const { labels, formatDate } = useFormats();
+  const t = useScreenCopy();
+  const summary = useRef<HTMLElement>(null);
+  const confirmation = useOnboardingAction("candidate", "application_answer_opened");
+
+  return (
+    <details className="mt-3" onToggle={(event) => {
+      if (event.currentTarget.open) confirmation.report(item.id);
+    }}>
+      <summary ref={summary} className="w-fit cursor-pointer rounded-lg px-2 py-2 text-sm font-medium text-accent">
+        {t("Ответ компании")}
+      </summary>
+      <div className="mt-2 space-y-2 rounded-xl border border-line bg-surface-2 px-4 py-3 text-sm">
+        <p>
+          <Badge tone={applicationTone[item.status]}>{labels.applicationStatus[item.status]}</Badge>
+          <span className="ml-2 text-muted">{formatDate(date)}</span>
+        </p>
+        {item.status === "accepted" && item.contact_method && (
+          <p className="break-words">{t("Как связаться:") + " "}{item.contact_method}</p>
+        )}
+        {item.status === "declined" && item.decline_reason && (
+          <p className="whitespace-pre-line break-words">{t("Причина отказа:") + " "}{item.decline_reason}</p>
+        )}
+        {confirmation.failed && <OnboardingActionError onRetry={() => {
+          summary.current?.focus();
+          confirmation.retry();
+        }} />}
+      </div>
+    </details>
   );
 }

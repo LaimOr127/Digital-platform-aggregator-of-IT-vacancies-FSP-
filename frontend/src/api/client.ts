@@ -6,7 +6,14 @@ const BASE = "/api/v1";
 type Method = "GET" | "POST" | "PATCH" | "PUT" | "DELETE";
 type QueryValue = string | number | boolean | null | undefined;
 type Query = Record<string, QueryValue | readonly string[]>;
-type Options = { body?: unknown; query?: Query; headers?: Record<string, string>; cache?: RequestCache };
+type Options = {
+  body?: unknown;
+  query?: Query;
+  headers?: Record<string, string>;
+  cache?: RequestCache;
+  expectedSubject?: string;
+  expectedStatus?: number;
+};
 
 function readCookie(name: string): string | null {
   const match = document.cookie.split("; ").find((part) => part.startsWith(`${name}=`));
@@ -83,20 +90,31 @@ const transientError = () => new ApiError(503, "session_refresh_failed", "Нет
 
 export async function api<T = unknown>(method: Method, path: string, options: Options = {}): Promise<T> {
   const url = buildUrl(path, options.query);
-  const token = session.get();
+  const readToken = () => {
+    const value = session.get();
+    if (options.expectedSubject !== undefined && tokenSubject(value) !== options.expectedSubject) {
+      throw new ApiError(401, "session_changed", "Сессия пользователя изменилась");
+    }
+    return value;
+  };
+  const token = readToken();
   let res = await send(method, url, options.body, token, options.headers, options.cache);
   if (res.status === 401 && token) {
     // токен уже обновил параллельный запрос — повторяем с ним, без лишней ротации
-    const current = session.get();
+    const current = readToken();
     const outcome = current && current !== token ? "ok" : await refreshSession();
     if (outcome === "transient") throw transientError();
     if (outcome === "invalid") {
+      readToken();
       session.clear();
     } else {
-      res = await send(method, url, options.body, session.get(), options.headers, options.cache);
+      res = await send(method, url, options.body, readToken(), options.headers, options.cache);
     }
   }
   if (!res.ok) throw await toApiError(res);
+  if (options.expectedStatus !== undefined && res.status !== options.expectedStatus) {
+    throw new ApiError(res.status, "unexpected_status", "Сервер не подтвердил результат");
+  }
   if (res.status === 204) return undefined as T;
   return (await res.json()) as T;
 }

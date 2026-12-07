@@ -83,8 +83,13 @@ export const en: typeof ru = {
         action: "Browse jobs",
       },
       application_answered: {
-        title: "Check for a reply",
-        text: "Go to My applications to see the status and the company’s reply.",
+        title: "Wait for a reply",
+        text: "My applications shows a status when the company makes a decision.",
+        action: "Open my applications",
+      },
+      application_answer_opened: {
+        title: "Open the company reply",
+        text: "In My applications, open the company reply on a card marked Reply received.",
         action: "Open my applications",
       },
     },
@@ -96,7 +101,12 @@ export const en: typeof ru = {
       },
       vacancy_published: {
         title: "Publish the job post",
-        text: "Once your company is approved, publish your draft and copy the link to share it.",
+        text: "Publish your draft once your company is approved.",
+        action: "Open job posts",
+      },
+      vacancy_link_copied: {
+        title: "Copy the job link",
+        text: "Select Copy job link on a published job post.",
         action: "Open job posts",
       },
       application_received: {

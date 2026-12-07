@@ -9,6 +9,7 @@ import { Alert } from "../../ui/Alert";
 import { Button, buttonClasses } from "../../ui/Button";
 import { LoadingBlock } from "../../ui/Spinner";
 import { Shtrikh } from "./Shtrikh";
+import { onboardingQueryKey } from "./useOnboardingAction";
 import "./firstSteps.css";
 
 type GuideRole = OnboardingProgress["role"];
@@ -21,10 +22,12 @@ const guideRoutes: Record<GuideRole, Partial<Record<StepId, string>>> = {
     vacancies_opened: "/app/vacancies",
     application_sent: "/app/vacancies",
     application_answered: "/app/responses",
+    application_answer_opened: "/app/responses",
   },
   employer: {
     vacancy_created: "/company",
     vacancy_published: "/company",
+    vacancy_link_copied: "/company",
     application_received: "/company/applications",
     applications_opened: "/company/applications",
     application_answered: "/company/applications",
@@ -42,8 +45,9 @@ export function FirstSteps({ role, userId }: { role: GuideRole; userId: string }
   const [expanded, setExpanded] = useState(false);
   const [viewedStep, setViewedStep] = useState<StepId>();
   const client = useQueryClient();
-  const queryKey = ["account-onboarding", userId, role];
+  const queryKey = onboardingQueryKey(userId, role);
   const change = useMutation({
+    scope: { id: queryKey.join(":") },
     mutationFn: (action: OnboardingPatch["action"]) => accountApi.updateOnboarding({ action }),
     onMutate: () => client.cancelQueries({ queryKey }),
     onSuccess: (value, action) => {

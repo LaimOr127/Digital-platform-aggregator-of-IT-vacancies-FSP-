@@ -1,10 +1,16 @@
-import { screen, within } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { Route, Routes } from "react-router";
+import { session } from "../../../api/session";
+import type { OnboardingProgress } from "../../../api/types";
 import { bodyOf, json, renderWithApp, serveRoutes } from "../../../test/render";
 import { ApplicationsInbox } from "./ApplicationsInbox";
 import { VacancyBoard } from "./VacancyBoard";
+
+vi.mock("../../../auth/AuthProvider", () => ({
+  useAuth: () => ({ user: { id: "candidate-owner", role: "candidate" } }),
+}));
 
 const company = { name: "ООО Найм", industry: "Финтех", website: null, description: "Платежи" };
 const invitation = {
@@ -65,7 +71,10 @@ function renderVacancyLink(path = vacancyRoute) {
   );
 }
 
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  session.clear();
+  vi.unstubAllGlobals();
+});
 
 describe("candidate contact flow", () => {
   it("opens the shared vacancy, shows the description and refreshes the response status", async () => {
@@ -138,26 +147,47 @@ describe("candidate contact flow", () => {
     expect(screen.getByRole("link", { name: "Пройти тест" })).toHaveAttribute("href", "/app/assessment");
   });
 
-  it("keeps the company reply collapsed until the candidate opens it", async () => {
-    serveRoutes({
+  it("records only a displayed reply and keeps it visible when recording fails", async () => {
+    session.set(`h.${btoa(JSON.stringify({ sub: "candidate-owner" }))}.s`);
+    let attempts = 0;
+    const endpoint = "/account/onboarding/actions";
+    const fetchMock = serveRoutes({
       "/candidate/applications": () => json({ items: [answeredResponse], next_cursor: null }),
+      [endpoint]: () => {
+        expect(screen.getByText(/example@example.org/)).toBeVisible();
+        return ++attempts === 1
+          ? json({}, 503)
+          : json({
+              role: "candidate", status: "active", steps: [{ id: "application_answer_opened", completed: true }],
+            } satisfies OnboardingProgress);
+      },
     });
     renderWithApp(<ApplicationsInbox direction="response" />);
     const reply = await screen.findByText("Ответ компании");
     expect(screen.getByText("Ответ получен")).toBeVisible();
     expect(screen.getByText(/example@example.org/)).not.toBeVisible();
+    expect(bodyOf(fetchMock, endpoint)).toBeNull();
 
     const user = userEvent.setup();
     await user.click(reply);
     expect(reply).toHaveFocus();
     expect(screen.getByText(/example@example.org/)).toBeVisible();
+    expect(await screen.findByRole("alert")).toHaveTextContent("Не удалось обновить обучение.");
+    expect(bodyOf(fetchMock, endpoint)).toEqual({ action: "application_answer_opened", source_id: answeredResponse.id });
+    await user.click(screen.getByRole("button", { name: "Повторить" }));
+    await waitFor(() => expect(attempts).toBe(2));
+    expect(reply).toHaveFocus();
+    expect(screen.getByText(/example@example.org/)).toBeVisible();
+
     await user.click(reply);
     expect(reply).toHaveFocus();
     expect(screen.getByText(/example@example.org/)).not.toBeVisible();
+    expect(attempts).toBe(2);
   });
 
   it("offers no reply disclosure for pending responses or rows without a response date", async () => {
-    serveRoutes({
+    session.set(`h.${btoa(JSON.stringify({ sub: "candidate-owner" }))}.s`);
+    const fetchMock = serveRoutes({
       "/candidate/applications": () => json({
         items: [
           { ...answeredResponse, title: "Ожидающий отклик", status: "viewed", responded_at: null, contact_method: null },
@@ -170,6 +200,7 @@ describe("candidate contact flow", () => {
     expect(await screen.findByRole("heading", { name: "Ожидающий отклик" })).toBeVisible();
     expect(screen.getByRole("heading", { name: "Пустой ответ" })).toBeVisible();
     expect(screen.queryByText("Ответ компании")).not.toBeInTheDocument();
+    expect(bodyOf(fetchMock, "/account/onboarding/actions")).toBeNull();
   });
 
   it("responds to a vacancy with a cover letter", async () => {

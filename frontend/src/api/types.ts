@@ -1,5 +1,5 @@
 // Типы домена из OpenAPI-схемы бэка (src/api/schema.d.ts генерируется: npm run gen:api).
-import type { components } from "./schema";
+import type { components, paths } from "./schema";
 
 type Schemas = components["schemas"];
 
@@ -11,6 +11,7 @@ export type PreferencesInitializePatch = Schemas["PreferencesInitializePatch"];
 export type OnboardingProgress = Schemas["OnboardingOut"];
 export type OnboardingPatch = Schemas["OnboardingPatch"];
 export type OnboardingStep = Schemas["OnboardingStep"];
+export type OnboardingAction = paths["/api/v1/account/onboarding/actions"]["post"]["requestBody"]["content"]["application/json"];
 export type TokenOut = Schemas["TokenOut"];
 export type CandidateRegisterIn = Schemas["CandidateRegisterIn"];
 export type EmployerRegisterIn = Schemas["EmployerRegisterIn"];

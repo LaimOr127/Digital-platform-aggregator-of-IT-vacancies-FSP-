@@ -99,6 +99,26 @@ describe("api", () => {
     expect(fetchMock.mock.calls[1][1].headers.Authorization).toBe("Bearer new");
   });
 
+  it("does not replay a guarded action after the account changes during refresh", async () => {
+    const accessFor = (sub: string) => `h.${btoa(JSON.stringify({ sub }))}.s`;
+    session.set(accessFor("actor"));
+    fetchMock
+      .mockResolvedValueOnce(json(401, {}))
+      .mockResolvedValueOnce(token(accessFor("new-actor")));
+
+    await expect(api("POST", "/account/onboarding/actions", { expectedSubject: "actor" }))
+      .rejects.toMatchObject({ status: 401, code: "session_changed" });
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(fetchMock.mock.calls[1][0]).toBe("/api/v1/auth/refresh");
+    expect(session.get()).toBe(accessFor("new-actor"));
+  });
+
+  it("rejects an unconfirmed onboarding response", async () => {
+    fetchMock.mockResolvedValueOnce(json(202, { status: "accepted" }));
+    await expect(api("POST", "/account/onboarding/actions", { expectedStatus: 200 }))
+      .rejects.toMatchObject({ status: 202, code: "unexpected_status" });
+  });
+
   it("clears session when refresh fails", async () => {
     session.set("expired");
     fetchMock
