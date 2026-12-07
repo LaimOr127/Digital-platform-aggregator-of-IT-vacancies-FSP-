@@ -78,6 +78,12 @@ class AuthService:
         valid = await verify_password_async(user.password_hash if user else None, password)
         if user is None or not valid or not user.is_active:
             raise UnauthorizedError(_INVALID_CREDENTIALS)
+        return await self.login_verified_user(user)
+
+    async def login_verified_user(self, user: User) -> TokenPair | MfaChallenge:
+        """Continue the normal local login policy after a verified primary credential."""
+        if not user.is_active:
+            raise UnauthorizedError(_INVALID_CREDENTIALS)
         if not user.email_verified:
             raise EmailNotVerifiedError("подтвердите почту — ссылка в письме после регистрации")
         if user.role == UserRole.ADMIN:

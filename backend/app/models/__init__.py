@@ -1,6 +1,7 @@
 """Реестр моделей: импорт здесь регистрирует все таблицы в Base.metadata (нужно Alembic)."""
 
 from app.models.account_experience import AccountOnboarding, AccountPreferences
+from app.models.account_identity import ExternalIdentity, OAuthIntent
 from app.models.ai_provider import AiProvider
 from app.models.application import Application
 from app.models.assessment import Assessment
@@ -66,10 +67,12 @@ __all__ = [
     "EmailToken",
     "EmployerCompany",
     "EmployerTask",
+    "ExternalIdentity",
     "FspAchievement",
     "FspLink",
     "FspVerification",
     "Interview",
+    "OAuthIntent",
     "Offer",
     "OutboxMessage",
     "Passport",
