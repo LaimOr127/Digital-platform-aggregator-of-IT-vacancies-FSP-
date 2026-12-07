@@ -30,13 +30,13 @@ type Props = { title: string; subtitle?: ReactNode; children: ReactNode; audienc
 export function AuthLayout({ title, subtitle, children, audience = "candidate" }: Props) {
   const pitch = PITCH[audience];
   return (
-    <div className="min-h-dvh px-4 sm:px-6">
-      <header className="mx-auto flex h-[4.25rem] max-w-6xl items-center border-b border-line">
+    <div className="auth-page min-h-dvh px-4 sm:px-6">
+      <header className="mx-auto flex h-[4.25rem] max-w-6xl items-center">
         <Logo />
       </header>
 
-      <main className="mx-auto grid max-w-6xl items-start gap-12 py-8 sm:py-16 lg:grid-cols-[minmax(0,27rem)_minmax(0,1fr)] lg:gap-20">
-        <div className="mx-auto w-full max-w-md rounded-xl border border-line bg-surface p-5 sm:p-8">
+      <main className="mx-auto grid max-w-6xl items-center gap-12 py-8 sm:py-20 lg:grid-cols-[minmax(0,27rem)_minmax(0,1fr)] lg:gap-20">
+        <div className="mx-auto w-full max-w-md auth-panel rounded-[2rem] border border-line/40 bg-surface p-6 sm:p-10">
           <h1 className="text-2xl font-semibold tracking-tight sm:text-3xl">{title}</h1>
           {subtitle && <p className="mt-2 text-sm text-muted">{subtitle}</p>}
           <div className="mt-7">{children}</div>
@@ -45,10 +45,10 @@ export function AuthLayout({ title, subtitle, children, audience = "candidate" }
           <h2 className="max-w-xl text-4xl font-semibold leading-tight tracking-tight">
             {pitch.title.join(" ")}
           </h2>
-          <ul className="mt-7 grid divide-y divide-line border-y border-line">
+          <ul className="mt-8 grid gap-5">
             {pitch.points.map(({ icon: Icon, text }) => (
-              <li key={text} className="flex items-center gap-3 py-3.5 text-muted">
-                <Icon className="size-5 shrink-0 text-info" aria-hidden />
+              <li key={text} className="flex items-center gap-4 text-muted">
+                <Icon className="size-11 shrink-0 rounded-2xl bg-surface-2 p-3 text-info" aria-hidden />
                 {text}
               </li>
             ))}

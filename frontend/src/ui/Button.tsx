@@ -7,7 +7,7 @@ type Size = "sm" | "md" | "lg";
 
 const variants: Record<Variant, string> = {
   primary: "bg-accent text-on-accent hover:bg-accent-strong",
-  secondary: "border border-control bg-surface-2 text-fg hover:border-muted hover:bg-surface",
+  secondary: "border border-line bg-surface-2 text-fg hover:border-muted hover:bg-surface",
   ghost: "text-muted hover:bg-surface-2 hover:text-fg",
   danger: "border border-danger/40 text-danger hover:bg-danger/10",
 };
@@ -21,7 +21,7 @@ const sizes: Record<Size, string> = {
 /** Классы кнопки — и для ссылок, оформленных как кнопка (<Link className={buttonClasses()}>). */
 export function buttonClasses(variant: Variant = "primary", size: Size = "md", className?: string): string {
   return cn(
-    "inline-flex items-center justify-center gap-2 rounded-lg text-center font-medium transition-colors [&>svg]:shrink-0",
+    "ui-button inline-flex items-center justify-center gap-2 rounded-full text-center font-medium [&>svg]:shrink-0",
     "disabled:cursor-not-allowed disabled:opacity-50",
     variants[variant],
     sizes[size],

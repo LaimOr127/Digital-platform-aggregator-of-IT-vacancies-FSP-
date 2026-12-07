@@ -13,7 +13,7 @@ import { Eye, EyeOff } from "lucide-react";
 import { cn } from "../lib/cn";
 
 const control =
-  "w-full rounded-lg border border-control bg-bg px-3 text-sm text-fg placeholder:text-muted " +
+  "w-full rounded-xl border border-control bg-bg/60 px-3 text-sm text-fg placeholder:text-muted " +
   "transition-colors hover:border-muted focus:border-accent focus:outline-none focus:ring-1 focus:ring-accent aria-invalid:border-danger aria-invalid:focus:border-danger aria-invalid:focus:ring-danger";
 
 type FieldProps = {

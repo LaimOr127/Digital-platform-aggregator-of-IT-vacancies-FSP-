@@ -51,7 +51,7 @@ export function AppShell({ children, actions, nav }: { children: ReactNode; acti
 
   return (
     <div className="min-h-dvh">
-      <header className="sticky top-0 z-30 border-b border-line bg-bg">
+      <header className="app-header sticky top-0 z-30 border-b border-line/40 bg-bg/90 backdrop-blur-xl">
         <div className="mx-auto flex min-h-16 max-w-6xl items-center gap-4 px-4 sm:px-6">
           <Logo to={user ? PORTALS[user.role].path : "/"} />
           {user && <span className="hidden text-sm text-muted sm:inline">/ {PORTALS[user.role].title}</span>}
@@ -65,7 +65,7 @@ export function AppShell({ children, actions, nav }: { children: ReactNode; acti
           </div>
         </div>
         {nav && (
-          <nav aria-label="Разделы кабинета" className="mx-auto flex max-w-6xl gap-1 overflow-x-auto px-4 sm:px-6">
+          <nav aria-label="Разделы кабинета" className="mx-auto flex max-w-6xl gap-1 overflow-x-auto px-4 pb-3 sm:px-6">
             {nav.map((item) => (
               <TabLink key={item.to} item={item} active={isActive(item, pathname)} />
             ))}
@@ -109,8 +109,8 @@ function TabLink({ item, active }: { item: NavItem; active: boolean }) {
     <Link
       to={item.to}
       aria-current={active ? "page" : undefined}
-      className={`inline-flex min-h-11 items-center whitespace-nowrap rounded-t-lg border-b-2 px-3 text-sm font-medium transition-colors focus-visible:outline-offset-[-4px] ${
-        active ? "border-accent bg-surface text-fg" : "border-transparent text-muted hover:bg-surface hover:text-fg"
+      className={`inline-flex min-h-11 items-center whitespace-nowrap rounded-full px-4 text-sm font-medium transition-colors focus-visible:outline-offset-[-4px] ${
+        active ? "bg-surface-2 text-fg" : "text-muted hover:bg-surface hover:text-fg"
       }`}
     >
       {item.label}
