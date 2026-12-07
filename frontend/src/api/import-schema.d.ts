@@ -1,4 +1,4 @@
-// Generated components from the pinned Package C OpenAPI contract (8e5b94c).
+// Generated components from the pinned Package C OpenAPI contract (8acbafe).
 export interface components {
     schemas: {
         /**
@@ -498,7 +498,7 @@ export interface components {
             /** Profile Version */
             profile_version: string;
             /** Changed Fields */
-            changed_fields: ("full_name" | "title" | "about" | "work_formats" | "city" | "relocation" | "education" | "salary_min" | "salary_max" | "skills" | "custom_skills" | "experience_years" | "roles" | "soft_skills" | "contacts.email" | "contacts.phone" | "contacts.telegram")[];
+            changed_fields: (("full_name" | "title" | "about" | "work_formats" | "city" | "relocation" | "education" | "salary_min" | "salary_max" | "skills" | "custom_skills" | "experience_years" | "roles" | "soft_skills" | "contacts.email" | "contacts.phone" | "contacts.telegram") | ("grade" | "specialization"))[];
         };
     };
     responses: never;

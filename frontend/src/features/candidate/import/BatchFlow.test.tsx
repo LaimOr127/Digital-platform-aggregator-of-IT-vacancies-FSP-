@@ -119,6 +119,7 @@ describe("batch import", () => {
     await user.tab();
     expect(screen.getByRole("link", { name: "К профилю" })).toHaveFocus();
     expect(screen.getByText("Подтверждённое поле")).toBeInTheDocument();
+    expect(screen.queryByRole("radio", { name: /example 23/ })).not.toBeInTheDocument();
     await user.click(screen.getByRole("radio", { name: /example 21/ }));
     await user.click(screen.getByRole("radio", { name: /example 22/ }));
     await user.click(screen.getByRole("button", { name: "Применить выбранное" }));
@@ -132,6 +133,35 @@ describe("batch import", () => {
     expect(applies[1].key).not.toBe(applies[0].key);
     expect(applies[2]).toEqual(applies[1]);
     await waitFor(() => expect(context.onApplied).toHaveBeenCalledWith({ fields: ["contacts.email"], profile: { title: "original" } }));
+  });
+
+  it("applies unlocked grade and specialization and accepts them in changed_fields", async () => {
+    const user = userEvent.setup();
+    const ready = item(2);
+    const grade = field("grade", 23, ready.item_id);
+    const specialization = field("specialization", 24, ready.item_id);
+    grade.variants[0].value = "senior";
+    specialization.variants[0].value = "frontend";
+    const server = batch([ready], [grade, specialization]);
+    const profile = { grade: "senior", specialization: "frontend" };
+    const fetchMock = vi.fn(async (url: string, _init?: RequestInit) => {
+      if (url === batchUrl) return json(server);
+      if (url.endsWith("/apply")) return json({ batch_id: batchId, profile_version: "9007199254740994", changed_fields: ["grade", "specialization"] });
+      if (url.endsWith("/candidate/profile")) return json(profile);
+      return json({}, 404);
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    const context = renderRoutes(batchPath(batchId));
+    for (const name of ["Грейд", "Специализация"]) {
+      const group = await screen.findByRole("group", { name });
+      await user.click(within(group).getAllByRole("radio")[1]);
+    }
+    await user.click(screen.getByRole("button", { name: "Применить выбранное" }));
+    await waitFor(() => expect(context.onApplied).toHaveBeenCalledWith({ fields: ["grade", "specialization"], profile }));
+    const request = fetchMock.mock.calls.find(([url]) => url.endsWith("/apply"))?.[1];
+    expect(JSON.parse(String(request?.body)).selections).toEqual([
+      { field: "grade", option_id: id(23) }, { field: "specialization", option_id: id(24) },
+    ]);
   });
 
   it("waits for explicit retry after consent and never sends an old file into a replacement attempt", async () => {

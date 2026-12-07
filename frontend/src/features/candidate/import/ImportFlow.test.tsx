@@ -88,25 +88,29 @@ function renderForm(p: typeof profile = profile) {
 }
 
 describe("profile autofill", () => {
-  it("keeps unrelated dirty fields and refreshes only the contact applied from a batch", async () => {
+  it("refreshes the claim and contact fields applied from a batch and keeps other dirty fields", async () => {
     const user = userEvent.setup();
-    const imported = { ...profile, contacts: { ...profile.contacts, email: "imported@example.invalid" } };
+    const imported: Profile = { ...profile, grade: "middle", specialization: "frontend", contacts: { ...profile.contacts, email: "imported@example.invalid" } };
     function Workspace() {
       const [saved, setSaved] = useState(false);
       return <>
         <button type="button" onClick={() => setSaved(true)}>batch applied</button>
         <ProfileForm profile={saved ? imported : profile} skills={skills} fspLinked={false}
-          applied={saved ? { fields: ["contacts.email"], profile: imported } : undefined} />
+          applied={saved ? { fields: ["grade", "specialization", "contacts.email"], profile: imported } : undefined} />
       </>;
     }
     render(<QueryClientProvider client={new QueryClient()}><ToastProvider><Workspace /></ToastProvider></QueryClientProvider>);
     await user.type(screen.getByLabelText("Должность"), "Local title");
     await user.type(screen.getByLabelText("Email для связи"), "local@example.invalid");
     await user.type(screen.getByLabelText("Телефон"), "+79000000000");
+    await user.selectOptions(screen.getByLabelText("Грейд"), "senior");
+    await user.selectOptions(screen.getByLabelText("Специализация"), "backend");
     await user.click(screen.getByRole("button", { name: "batch applied" }));
     expect(screen.getByLabelText("Должность")).toHaveValue("Local title");
     expect(screen.getByLabelText("Email для связи")).toHaveValue("imported@example.invalid");
     expect(screen.getByLabelText("Телефон")).toHaveValue("+79000000000");
+    expect(screen.getByLabelText("Грейд")).toHaveValue("middle");
+    expect(screen.getByLabelText("Специализация")).toHaveValue("frontend");
     expect(screen.getByText("Есть несохранённые изменения")).toBeInTheDocument();
   });
 
