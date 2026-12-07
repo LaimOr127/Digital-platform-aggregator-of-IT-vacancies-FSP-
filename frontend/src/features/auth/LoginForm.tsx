@@ -12,15 +12,16 @@ import { Alert } from "../../ui/Alert";
 import { Button } from "../../ui/Button";
 import { Field, Input, PasswordInput } from "../../ui/form";
 import { ResendButton } from "./CheckEmail";
+import { ExternalLoginButtons } from "./ExternalActions";
 import { MfaStep } from "./MfaStep";
 import { loginSchema, type LoginForm as Values } from "./schemas";
 
 /** После входа AuthPage сам перенаправит в кабинет (с учётом ?next=).
  * Администратору сервер вместо токенов возвращает вызов второго фактора. */
-export function LoginForm({ vacancyId }: { vacancyId?: string }) {
+export function LoginForm({ vacancyId, next = null }: { vacancyId?: string; next?: string | null }) {
   const [challenge, setChallenge] = useState<MfaChallenge | null>(null);
   if (challenge) return <MfaStep challenge={challenge} onRestart={() => setChallenge(null)} />;
-  return <PasswordStep onChallenge={setChallenge} vacancyId={vacancyId} />;
+  return <><PasswordStep onChallenge={setChallenge} vacancyId={vacancyId} /><ExternalLoginButtons next={next} /></>;
 }
 
 function PasswordStep({ onChallenge, vacancyId }: {

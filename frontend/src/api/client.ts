@@ -13,6 +13,8 @@ type Options = {
   cache?: RequestCache;
   expectedSubject?: string;
   expectedStatus?: number;
+  auth?: "once" | "anonymous";
+  signal?: AbortSignal;
 };
 
 function readCookie(name: string): string | null {
@@ -33,7 +35,7 @@ function buildUrl(path: string, query?: Query): string {
   return `${BASE}${path}${qs ? `?${qs}` : ""}`;
 }
 
-function send(method: Method, url: string, body: unknown, token: string | null, extra: Record<string, string> = {}, cache?: RequestCache) {
+function send(method: Method, url: string, token: string | null, { body, headers: extra, cache, signal }: Options) {
   const headers: Record<string, string> = { ...extra };
   // FormData (загрузка файла): заголовок с границей частей браузер выставит сам
   const isForm = body instanceof FormData;
@@ -44,6 +46,7 @@ function send(method: Method, url: string, body: unknown, token: string | null, 
     ...(cache ? { cache } : {}),
     headers,
     credentials: "same-origin",
+    signal,
     body: body === undefined ? undefined : isForm ? body : JSON.stringify(body),
   });
 }
@@ -91,15 +94,15 @@ const transientError = () => new ApiError(503, "session_refresh_failed", "Нет
 export async function api<T = unknown>(method: Method, path: string, options: Options = {}): Promise<T> {
   const url = buildUrl(path, options.query);
   const readToken = () => {
-    const value = session.get();
+    const value = options.auth === "anonymous" ? null : session.get();
     if (options.expectedSubject !== undefined && tokenSubject(value) !== options.expectedSubject) {
       throw new ApiError(401, "session_changed", "Сессия пользователя изменилась");
     }
     return value;
   };
   const token = readToken();
-  let res = await send(method, url, options.body, token, options.headers, options.cache);
-  if (res.status === 401 && token) {
+  let res = await send(method, url, token, options);
+  if (res.status === 401 && token && options.auth !== "once") {
     // токен уже обновил параллельный запрос — повторяем с ним, без лишней ротации
     const current = readToken();
     const outcome = current && current !== token ? "ok" : await refreshSession();
@@ -108,7 +111,7 @@ export async function api<T = unknown>(method: Method, path: string, options: Op
       readToken();
       session.clear();
     } else {
-      res = await send(method, url, options.body, readToken(), options.headers, options.cache);
+      res = await send(method, url, readToken(), options);
     }
   }
   if (!res.ok) throw await toApiError(res);

@@ -7,6 +7,7 @@ import { App } from "./App";
 import { AuthProvider } from "./auth/AuthProvider";
 import { LocaleProvider } from "./i18n/LocaleProvider";
 import { ToastProvider } from "./ui/Toast";
+import { readExternalCallback } from "./features/auth/externalFlow";
 import "./styles.css";
 
 const queryClient = new QueryClient({
@@ -20,6 +21,7 @@ const queryClient = new QueryClient({
   },
 });
 
+const externalCallback = readExternalCallback();
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
     <QueryClientProvider client={queryClient}>
@@ -27,7 +29,7 @@ createRoot(document.getElementById("root")!).render(
         <ToastProvider>
           <AuthProvider>
             <LocaleProvider>
-              <App />
+              <App externalCallback={externalCallback} />
             </LocaleProvider>
           </AuthProvider>
         </ToastProvider>

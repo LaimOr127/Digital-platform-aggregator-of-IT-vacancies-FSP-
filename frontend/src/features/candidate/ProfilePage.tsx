@@ -9,7 +9,7 @@ import { errorMessage } from "../../api/errors";
 import { fspEnabled } from "../../lib/deployment";
 import { useFormats } from "../../i18n/useFormats";
 import { searchTone } from "../../lib/tones";
-import { requestedVacancy } from "../../lib/vacancyLink";
+import { requestedVacancy, withNext } from "../../lib/vacancyLink";
 import { Alert } from "../../ui/Alert";
 import { PageHeader } from "../../ui/AppShell";
 import { Badge } from "../../ui/Badge";
@@ -21,8 +21,10 @@ import { DeleteAccountCard } from "./DeleteAccountCard";
 import { PrivacyCard } from "./PrivacyCard";
 import { useProfile } from "./hooks";
 import { ProfileForm } from "./ProfileForm";
+import { newImportPath } from "./import/batch";
+import type { AppliedProfile } from "./import/ImportWorkspace";
 
-export function ProfilePage() {
+export function ProfilePage({ active = true, applied }: { active?: boolean; applied?: AppliedProfile } = {}) {
   const t = useScreenCopy();
   const profile = useProfile();
   const skills = useSkills();
@@ -33,12 +35,12 @@ export function ProfilePage() {
   const vacancy = requestedVacancy(params.get("next"));
   const [autoFsp] = useState(() => params.get("import") === "fsp");
   useEffect(() => {
-    if (params.has("import")) {
+    if (active && params.has("import")) {
       const rest = new URLSearchParams(params);
       rest.delete("import");
       setParams(rest, { replace: true });
     }
-  }, [params, setParams]);
+  }, [active, params, setParams]);
 
   return (
     <>
@@ -49,6 +51,9 @@ export function ProfilePage() {
         <Link to="/cv" className={buttonClasses("secondary", "md")}>
           <FileText className="size-4" aria-hidden />
           {t("PDF-профиль")}
+        </Link>
+        <Link to={withNext(newImportPath, vacancy)} className={buttonClasses("secondary")}>
+          {t("Пакетный импорт")}
         </Link>
       </PageHeader>
       {vacancy && (
@@ -67,6 +72,7 @@ export function ProfilePage() {
             skills={skills.data}
             fspLinked={profile.data.verification_tier === "verified_fsp"}
             autoFsp={autoFsp}
+            applied={applied}
           />
           <aside className="flex flex-col gap-6 lg:sticky lg:top-24">
             <GradeCard profile={profile.data} />

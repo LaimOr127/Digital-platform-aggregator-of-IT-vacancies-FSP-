@@ -20,6 +20,7 @@ import { useUpdateProfile } from "./hooks";
 import type { DraftLists, FieldChange } from "./import/draft";
 import { DraftDialog } from "./import/DraftDialog";
 import { ImportCard } from "./import/ImportCard";
+import type { AppliedProfile } from "./import/ImportWorkspace";
 import { formToUpdate, profileSchema, profileToForm, type ProfileFormInput, type ProfileFormOutput } from "./schemas";
 
 const FIELDS = [
@@ -41,9 +42,9 @@ function Section({ title, text, children }: { title: string; text?: string; chil
   );
 }
 
-type Props = { profile: Profile; skills: Skill[]; fspLinked: boolean; autoFsp?: boolean };
+type Props = { profile: Profile; skills: Skill[]; fspLinked: boolean; autoFsp?: boolean; applied?: AppliedProfile };
 
-export function ProfileForm({ profile, skills, fspLinked, autoFsp }: Props) {
+export function ProfileForm({ profile, skills, fspLinked, autoFsp, applied }: Props) {
   const { labels } = useFormats();
   const t = useScreenCopy();
   const notify = useToast();
@@ -59,6 +60,15 @@ export function ProfileForm({ profile, skills, fspLinked, autoFsp }: Props) {
   });
   const { register, control, formState } = form;
   const { errors, isDirty } = formState;
+  const { getFieldState, resetField } = form;
+  useEffect(() => {
+    if (!applied) return;
+    const saved = profileToForm(applied.profile);
+    for (const field of applied.fields) {
+      const name = field in ALIASES ? ALIASES[field as keyof typeof ALIASES] as keyof ProfileFormInput : field as keyof ProfileFormInput;
+      if (getFieldState(name).isDirty) resetField(name, { defaultValue: saved[name] });
+    }
+  }, [applied, getFieldState, resetField]);
   // панель сохранения видна, пока есть правки, и ещё несколько секунд после сохранения
   const [justSaved, setJustSaved] = useState(false);
   useEffect(() => {

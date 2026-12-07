@@ -1,6 +1,7 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Profile, ProfileDraft } from "../../../api/types";
 import { ToastProvider } from "../../../ui/Toast";
@@ -87,6 +88,28 @@ function renderForm(p: typeof profile = profile) {
 }
 
 describe("profile autofill", () => {
+  it("keeps unrelated dirty fields and refreshes only the contact applied from a batch", async () => {
+    const user = userEvent.setup();
+    const imported = { ...profile, contacts: { ...profile.contacts, email: "imported@example.invalid" } };
+    function Workspace() {
+      const [saved, setSaved] = useState(false);
+      return <>
+        <button type="button" onClick={() => setSaved(true)}>batch applied</button>
+        <ProfileForm profile={saved ? imported : profile} skills={skills} fspLinked={false}
+          applied={saved ? { fields: ["contacts.email"], profile: imported } : undefined} />
+      </>;
+    }
+    render(<QueryClientProvider client={new QueryClient()}><ToastProvider><Workspace /></ToastProvider></QueryClientProvider>);
+    await user.type(screen.getByLabelText("Должность"), "Local title");
+    await user.type(screen.getByLabelText("Email для связи"), "local@example.invalid");
+    await user.type(screen.getByLabelText("Телефон"), "+79000000000");
+    await user.click(screen.getByRole("button", { name: "batch applied" }));
+    expect(screen.getByLabelText("Должность")).toHaveValue("Local title");
+    expect(screen.getByLabelText("Email для связи")).toHaveValue("imported@example.invalid");
+    expect(screen.getByLabelText("Телефон")).toHaveValue("+79000000000");
+    expect(screen.getByText("Есть несохранённые изменения")).toBeInTheDocument();
+  });
+
   it("uploads a resume, lets the candidate choose fields and fills the form", async () => {
     renderForm();
     expect(screen.getByRole("button", { name: /Из анкеты ФСП/ })).toBeDisabled();

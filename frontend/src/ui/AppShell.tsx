@@ -1,7 +1,7 @@
 // Оболочка кабинетов: шапка с разделом, пользователем и выходом; контент с плавным появлением.
 import { LogOut, Settings } from "lucide-react";
 import { motion, useReducedMotion } from "motion/react";
-import { useState, type ReactNode } from "react";
+import { useState, type ReactNode, type Ref } from "react";
 import { Link, useLocation } from "react-router";
 import { errorMessage } from "../api/errors";
 import { useAuth } from "../auth/AuthProvider";
@@ -151,11 +151,11 @@ function SubTabLink({ item, active }: { item: NavItem; active: boolean }) {
   );
 }
 
-export function PageHeader({ title, text, children }: { title: string; text?: string; children?: ReactNode }) {
+export function PageHeader({ title, text, children, titleRef }: { title: string; text?: string; children?: ReactNode; titleRef?: Ref<HTMLHeadingElement> }) {
   return (
     <div className="mb-8 flex flex-wrap items-end justify-between gap-4">
       <div>
-        <h1 className="text-2xl font-semibold tracking-tight sm:text-3xl">{title}</h1>
+        <h1 ref={titleRef} tabIndex={titleRef ? -1 : undefined} className="text-2xl font-semibold tracking-tight sm:text-3xl">{title}</h1>
         {text && <p className="mt-1.5 max-w-2xl text-sm text-muted">{text}</p>}
       </div>
       {children}

@@ -6,7 +6,7 @@ import { useForm } from "react-hook-form";
 import { z } from "zod";
 import { authApi } from "../../api/endpoints";
 import { ApiError, errorMessage } from "../../api/errors";
-import type { MfaChallenge, MfaSetup } from "../../api/types";
+import type { Me, MfaChallenge, MfaSetup } from "../../api/types";
 import { useAuth } from "../../auth/AuthProvider";
 import { Alert } from "../../ui/Alert";
 import { Button } from "../../ui/Button";
@@ -16,7 +16,7 @@ import { QrCode } from "../../ui/QrCode";
 const codeSchema = z.object({ code: z.string().trim().regex(/^\d{6}$/, "Код из 6 цифр") });
 const enrollSchema = z.object({ enrollment: z.string().trim().min(8, "Код подключения — не короче 8 символов") });
 
-type Props = { challenge: MfaChallenge; onRestart: () => void };
+type Props = { challenge: MfaChallenge; onRestart: () => void; onSignedIn?: (user: Me) => void };
 type Failure = { text: string; expired: boolean };
 
 const failure = (err: unknown): Failure => ({
@@ -26,7 +26,7 @@ const failure = (err: unknown): Failure => ({
 
 /** Второй шаг входа администратора: при первом входе — подключение аутентификатора
  * по коду из CLI (секрет показывается один раз), затем — код из приложения. */
-export function MfaStep({ challenge, onRestart }: Props) {
+export function MfaStep({ challenge, onRestart, onSignedIn }: Props) {
   const t = useScreenCopy();
   // секрет живёт только в состоянии компонента: не кэшируется и исчезает после входа
   const [setup, setSetup] = useState<MfaSetup | null>(null);
@@ -48,7 +48,7 @@ export function MfaStep({ challenge, onRestart }: Props) {
       {needsSetup ? (
         <EnrollForm mfaToken={challenge.mfa_token} onReady={setSetup} onRestart={onRestart} />
       ) : (
-        <CodeForm mfaToken={challenge.mfa_token} onRestart={onRestart} />
+        <CodeForm mfaToken={challenge.mfa_token} onRestart={onRestart} onSignedIn={onSignedIn} />
       )}
     </div>
   );
@@ -70,14 +70,14 @@ function EnrollForm({ mfaToken, onReady, onRestart }: EnrollProps) {
   });
   return (
     <StepForm onSubmit={onSubmit} error={error} onRestart={onRestart} submitting={form.formState.isSubmitting} label={t("Продолжить")}>
-      <Field label={t("Код подключения")} error={form.formState.errors.enrollment?.message}>
+      <Field label={t("Код подключения")} error={form.formState.errors.enrollment && t("Код подключения — не короче 8 символов")}>
         <Input autoFocus autoComplete="off" spellCheck={false} className="font-mono" {...form.register("enrollment")} />
       </Field>
     </StepForm>
   );
 }
 
-function CodeForm({ mfaToken, onRestart }: { mfaToken: string; onRestart: () => void }) {
+function CodeForm({ mfaToken, onRestart, onSignedIn }: Pick<Props, "onRestart" | "onSignedIn"> & { mfaToken: string }) {
   const t = useScreenCopy();
   const { signIn } = useAuth();
   const [error, setError] = useState<Failure | null>(null);
@@ -85,7 +85,8 @@ function CodeForm({ mfaToken, onRestart }: { mfaToken: string; onRestart: () => 
   const onSubmit = form.handleSubmit(async ({ code }) => {
     setError(null);
     try {
-      await signIn(await authApi.mfaVerify(mfaToken, code));
+      const user = await signIn(await authApi.mfaVerify(mfaToken, code));
+      onSignedIn?.(user);
     } catch (err) {
       setError(failure(err));
       form.setValue("code", "");
@@ -93,7 +94,7 @@ function CodeForm({ mfaToken, onRestart }: { mfaToken: string; onRestart: () => 
   });
   return (
     <StepForm onSubmit={onSubmit} error={error} onRestart={onRestart} submitting={form.formState.isSubmitting} label={t("Войти")}>
-      <Field label={t("Код из приложения")} error={form.formState.errors.code?.message}>
+      <Field label={t("Код из приложения")} error={form.formState.errors.code && t("Код из 6 цифр")}>
         <Input
           autoFocus
           inputMode="numeric"

@@ -8,6 +8,8 @@ import { Button } from "../../ui/Button";
 import { Card } from "../../ui/Card";
 import { Field, Input } from "../../ui/form";
 import { LoadingBlock } from "../../ui/Spinner";
+import { ExternalAccounts } from "./ExternalAccounts";
+import { externalProviders } from "../auth/externalFlow";
 
 export function SettingsPage() {
   const { messages: { common, preferences: copy }, preferences } = useLocale();
@@ -42,6 +44,7 @@ export function SettingsPage() {
             disabled={preferences.readFailed}
           />
         )}
+        {externalProviders.link.length > 0 && <ExternalAccounts />}
       </div>
     </>
   );
