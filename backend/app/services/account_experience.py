@@ -228,6 +228,9 @@ class AccountExperienceService:
         vacancies = select(Vacancy.id).where(
             Vacancy.company_id == company_id, Vacancy.created_by == user_id
         )
+        publications = select(Vacancy.id).where(
+            Vacancy.company_id == company_id, Vacancy.published_by == user_id
+        )
         responses = _RESPONSES.where(Application.company_id == company_id)
         interviews = select(Interview.id).where(
             Interview.company_id == company_id,
@@ -238,7 +241,7 @@ class AccountExperienceService:
             await self.session.execute(
                 select(
                     vacancies.exists(),
-                    vacancies.where(Vacancy.expires_at.is_not(None)).exists(),
+                    publications.exists(),
                     responses.exists(),
                     responses.where(*_ANSWERED).exists(),
                     interviews.exists(),
