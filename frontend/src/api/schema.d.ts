@@ -278,6 +278,29 @@ export interface paths {
         patch: operations["patch_onboarding_api_v1_account_onboarding_patch"];
         trace?: never;
     };
+    "/api/v1/account/onboarding/actions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Отметить действие в обучении своей роли
+         * @description Работодатель отмечает копирование ссылки на опубликованную вакансию своей компании.
+         *     Кандидат отмечает открытие полученного ответа на свой отклик. Повтор идемпотентен.
+         *     При несовместимой роли или отсутствии членства возвращается 403, при чужом,
+         *     отсутствующем или неподходящем источнике — 404.
+         */
+        post: operations["record_onboarding_event_api_v1_account_onboarding_actions_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/candidate/profile": {
         parameters: {
             query?: never;
@@ -2484,6 +2507,20 @@ export interface components {
              */
             answer: string;
         };
+        /** ApplicationAnswerOpenedIn */
+        ApplicationAnswerOpenedIn: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            action: "application_answer_opened";
+            /**
+             * Source Id
+             * Format: uuid
+             * @description UUID своего отклика, на который получен ответ.
+             */
+            source_id: string;
+        };
         /**
          * ApplicationDirection
          * @description Кто проявил инициативу: компания пригласила или кандидат откликнулся сам.
@@ -3708,7 +3745,7 @@ export interface components {
             /** Profile Version */
             profile_version: string;
             /** Changed Fields */
-            changed_fields: ("full_name" | "title" | "about" | "work_formats" | "city" | "relocation" | "education" | "salary_min" | "salary_max" | "skills" | "custom_skills" | "experience_years" | "roles" | "soft_skills" | "contacts.email" | "contacts.phone" | "contacts.telegram")[];
+            changed_fields: (("full_name" | "title" | "about" | "work_formats" | "city" | "relocation" | "education" | "salary_min" | "salary_max" | "skills" | "custom_skills" | "experience_years" | "roles" | "soft_skills" | "contacts.email" | "contacts.phone" | "contacts.telegram") | ("grade" | "specialization"))[];
         };
         /** ImportBatchIn */
         ImportBatchIn: {
@@ -4450,7 +4487,7 @@ export interface components {
              * Id
              * @enum {string}
              */
-            id: "profile_filled" | "vacancies_opened" | "application_sent" | "application_answered" | "vacancy_created" | "vacancy_published" | "application_received" | "applications_opened" | "interview_proposed";
+            id: "profile_filled" | "vacancies_opened" | "application_sent" | "application_answered" | "application_answer_opened" | "vacancy_created" | "vacancy_published" | "vacancy_link_copied" | "application_received" | "applications_opened" | "interview_proposed";
             /** Completed */
             completed: boolean;
         };
@@ -5359,6 +5396,20 @@ export interface components {
             city?: string | null;
             /** Skills */
             skills?: string[] | null;
+        };
+        /** VacancyLinkCopiedIn */
+        VacancyLinkCopiedIn: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            action: "vacancy_link_copied";
+            /**
+             * Source Id
+             * Format: uuid
+             * @description UUID опубликованной вакансии текущей компании.
+             */
+            source_id: string;
         };
         /** VacancyOut */
         VacancyOut: {
@@ -6933,6 +6984,93 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["OnboardingPatch"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OnboardingOut"];
+                };
+            };
+            /** @description Некорректный запрос (bad_request, invalid_link) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Нет сессии или она истекла (unauthorized, mfa_expired) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Нет прав на действие (forbidden, wrong_password, email_not_verified) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Объект не найден или недоступен этой роли (not_found) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Конфликт состояния (conflict, invalid_state) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Ошибка валидации полей (validation_error, details — по полям) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Превышен лимит запросов (rate_limited) */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+        };
+    };
+    record_onboarding_event_api_v1_account_onboarding_actions_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["VacancyLinkCopiedIn"] | components["schemas"]["ApplicationAnswerOpenedIn"];
             };
         };
         responses: {
