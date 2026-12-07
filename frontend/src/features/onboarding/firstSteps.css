@@ -1,0 +1,88 @@
+.first-steps {
+  margin-bottom: 1.5rem;
+  padding: 0.5rem clamp(0.75rem, 2.5vw, 1.5rem);
+  border: 1px solid var(--border);
+  border-radius: 1.25rem;
+  background: linear-gradient(112deg, #283b59, var(--surface) 62%);
+}
+
+.first-steps-header,
+.first-steps-header h2,
+.first-steps-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.first-steps-header {
+  flex-wrap: wrap;
+  justify-content: space-between;
+}
+
+.first-steps-header h2 {
+  min-width: 0;
+  font-size: 1rem;
+  font-weight: 650;
+}
+
+.first-steps-mark {
+  width: clamp(28px, 8vw, 36px);
+  min-width: 28px;
+  height: auto;
+  aspect-ratio: 1;
+  flex: none;
+  color: var(--accent);
+}
+
+.first-steps-body {
+  padding: 0.5rem 0 0.875rem;
+}
+
+.first-steps-detail {
+  position: relative;
+  isolation: isolate;
+  padding-block: 0.4rem 0.8rem;
+}
+
+.first-steps-detail::before {
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  pointer-events: none;
+  content: "";
+  background: radial-gradient(ellipse at 10% 15%, #ffc37433, transparent 65%);
+  opacity: 0.15;
+}
+
+.first-steps-count {
+  color: var(--accent-text);
+  font-size: 0.8rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.first-steps-detail h3 {
+  margin-block: 0.25rem;
+  font-size: clamp(1.15rem, 3vw, 1.4rem);
+  font-weight: 640;
+}
+
+.first-steps-detail p {
+  max-width: 65ch;
+  color: var(--muted);
+}
+
+.first-steps-actions {
+  flex-wrap: wrap;
+  padding-top: 0.35rem;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .first-steps-detail::before {
+    animation: first-steps-light 200ms ease-out;
+  }
+}
+
+@keyframes first-steps-light {
+  from { opacity: 0.8; }
+  to { opacity: 0.15; }
+}

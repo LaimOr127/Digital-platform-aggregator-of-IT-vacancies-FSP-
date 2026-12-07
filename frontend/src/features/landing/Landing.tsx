@@ -127,11 +127,7 @@ export function Landing() {
           aria-labelledby="landing-title"
         >
           <div className="audience-switch" role="group" aria-label="Я хочу">
-            <span
-              className="audience-highlight"
-              data-employer={audience === "employer"}
-              aria-hidden
-            />
+            <span key={audience} className="audience-light" data-employer={audience === "employer"} aria-hidden />
             <button
               type="button"
               aria-pressed={audience === "candidate"}
@@ -232,6 +228,7 @@ export function Landing() {
               aria-atomic="true"
             >
               <div className="journey-detail" key={audience + step}>
+                <span className="journey-light" aria-hidden />
                 <div className="journey-emblem">
                   <Icon size={36} strokeWidth={1.4} aria-hidden />
                 </div>

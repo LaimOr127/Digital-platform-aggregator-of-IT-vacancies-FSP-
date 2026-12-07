@@ -6,6 +6,7 @@ import { Link, useLocation } from "react-router";
 import { errorMessage } from "../api/errors";
 import { useAuth } from "../auth/AuthProvider";
 import { PORTALS } from "../auth/portal";
+import { FirstSteps } from "../features/onboarding/FirstSteps";
 import { Button } from "./Button";
 import { Logo } from "./Logo";
 import { useToast } from "./Toast";
@@ -88,6 +89,7 @@ export function AppShell({ children, actions, nav }: { children: ReactNode; acti
         transition={{ duration: 0.25, ease: "easeOut" }}
         className="mx-auto max-w-6xl px-4 py-8 sm:px-6"
       >
+        {user && user.role !== "admin" && <FirstSteps key={user.id} role={user.role} />}
         {children}
       </motion.main>
     </div>

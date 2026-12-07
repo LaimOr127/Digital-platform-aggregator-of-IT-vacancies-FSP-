@@ -54,23 +54,18 @@
 }
 .audience-switch button[aria-pressed="true"] {
   color: var(--text);
+  background: #40547166;
 }
-.audience-highlight {
+.audience-light {
   position: absolute;
-  z-index: 0;
-  left: 5px;
-  top: 5px;
-  width: calc(50% - 5px);
-  height: calc(100% - 10px);
-  background: #405471;
+  inset: 5px 50% 5px 5px;
   border-radius: 99px;
-  box-shadow:
-    0 2px 8px #0002,
-    inset 0 1px 0 #ffffff12;
-  transition: transform 380ms cubic-bezier(0.2, 0.8, 0.2, 1);
+  pointer-events: none;
+  background: radial-gradient(ellipse at 55% 0, #ffc3745e, #405471 70%);
+  opacity: 0.7;
 }
-.audience-highlight[data-employer="true"] {
-  transform: translateX(100%);
+.audience-light[data-employer="true"] {
+  inset-inline: 50% 5px;
 }
 .landing-hero h1 {
   margin: 2rem auto 1.5rem;
@@ -176,6 +171,9 @@
   line-height: 1.6;
 }
 .journey-stage {
+  position: relative;
+  isolation: isolate;
+  overflow: clip;
   min-width: 0;
   min-height: 390px;
   display: grid;
@@ -191,6 +189,14 @@
 .journey-detail {
   width: 100%;
   max-width: 330px;
+}
+.journey-light {
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  pointer-events: none;
+  background: radial-gradient(ellipse at 25% 15%, #ffc37430, transparent 65%);
+  opacity: 0.7;
 }
 .journey-emblem {
   display: grid;
@@ -310,35 +316,17 @@
   margin-left: auto;
 }
 @media (prefers-reduced-motion: no-preference) {
-  .landing-hero {
-    animation: hero-arrive 700ms cubic-bezier(0.2, 0.7, 0.2, 1) both;
-  }
-  .journey-detail {
-    animation: detail-arrive 380ms cubic-bezier(0.2, 0.7, 0.2, 1) both;
+  .audience-light,
+  .journey-light {
+    animation: landing-light 200ms ease-out;
   }
   html:has(.landing) {
     scroll-behavior: smooth;
   }
 }
-@keyframes hero-arrive {
-  from {
-    opacity: 0;
-    transform: translateY(14px);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0);
-  }
-}
-@keyframes detail-arrive {
-  from {
-    opacity: 0;
-    transform: translateY(9px) scale(0.98);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0) scale(1);
-  }
+@keyframes landing-light {
+  from { opacity: 1; }
+  to { opacity: 0.7; }
 }
 @media (max-width: 760px) {
   .landing-wrap {
