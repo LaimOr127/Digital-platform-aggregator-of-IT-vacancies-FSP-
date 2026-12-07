@@ -7,8 +7,9 @@ from pydantic import BaseModel
 from sqlalchemy.exc import IntegrityError
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
+from app.core.http_messages import http_error_message, http_validation_message
 from app.core.logging import get_logger
-from app.core.validation import humanize
+from app.integrations.localization import localized_error_message, resolve_request_locale
 
 log = get_logger(__name__)
 
@@ -119,25 +120,41 @@ def _body(code: str, message: str, details: object = None) -> dict:
 
 def register_error_handlers(app: FastAPI) -> None:
     @app.exception_handler(AppError)
-    async def _app_error(_: Request, exc: AppError) -> JSONResponse:
-        return JSONResponse(_body(exc.code, exc.message), status_code=exc.status_code)
+    async def _app_error(request: Request, exc: AppError) -> JSONResponse:
+        locale = resolve_request_locale(request.headers.get("accept-language"))
+        message = http_error_message(exc.code, exc.message, locale)
+        return JSONResponse(_body(exc.code, message), status_code=exc.status_code)
 
     @app.exception_handler(StarletteHTTPException)
-    async def _http_error(_: Request, exc: StarletteHTTPException) -> JSONResponse:
-        return JSONResponse(_body("http_error", str(exc.detail)), status_code=exc.status_code)
+    async def _http_error(request: Request, exc: StarletteHTTPException) -> JSONResponse:
+        locale = resolve_request_locale(request.headers.get("accept-language"))
+        message = http_error_message("http_error", str(exc.detail), locale)
+        return JSONResponse(
+            _body("http_error", message),
+            status_code=exc.status_code,
+            headers=exc.headers,
+        )
 
     @app.exception_handler(RequestValidationError)
-    async def _validation(_: Request, exc: RequestValidationError) -> JSONResponse:
-        details = [{"loc": e["loc"], "msg": humanize(e)} for e in exc.errors()]
-        return JSONResponse(_body("validation_error", "Некорректные данные", details), 422)
+    async def _validation(request: Request, exc: RequestValidationError) -> JSONResponse:
+        locale = resolve_request_locale(request.headers.get("accept-language"))
+        details = [
+            {"loc": e["loc"], "msg": http_validation_message(e, locale)} for e in exc.errors()
+        ]
+        message = localized_error_message("validation_error", locale)
+        return JSONResponse(_body("validation_error", message, details), 422)
 
     @app.exception_handler(IntegrityError)
-    async def _integrity(_: Request, exc: IntegrityError) -> JSONResponse:
+    async def _integrity(request: Request, exc: IntegrityError) -> JSONResponse:
         # страховка: нарушение ограничения БД — конфликт данных, а не 500; детали SQL не отдаём
         log.warning("integrity error: %s", type(exc.orig).__name__)
-        return JSONResponse(_body("conflict", "Конфликт данных"), status_code=409)
+        locale = resolve_request_locale(request.headers.get("accept-language"))
+        return JSONResponse(_body("conflict", localized_error_message("conflict", locale)), 409)
 
     @app.exception_handler(Exception)
-    async def _unhandled(_: Request, exc: Exception) -> JSONResponse:
+    async def _unhandled(request: Request, exc: Exception) -> JSONResponse:
         log.exception("Unhandled error: %s", type(exc).__name__)
-        return JSONResponse(_body("internal_error", "Внутренняя ошибка"), status_code=500)
+        locale = resolve_request_locale(request.headers.get("accept-language"))
+        return JSONResponse(
+            _body("internal_error", localized_error_message("internal_error", locale)), 500
+        )

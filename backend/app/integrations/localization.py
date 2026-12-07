@@ -11,6 +11,11 @@ class DeliveryPreferences:
     timezone: str = "UTC"
 
 
+def resolve_request_locale(accept_language: str | None) -> Literal["ru", "en"]:
+    """The API client sends one effective language; all other values retain RU fallback."""
+    return "en" if accept_language and accept_language.strip().lower() == "en" else "ru"
+
+
 def resolve_delivery_preferences(
     locale: str | None = None, timezone: str | None = None
 ) -> DeliveryPreferences:
