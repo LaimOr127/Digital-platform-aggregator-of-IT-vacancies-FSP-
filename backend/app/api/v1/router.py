@@ -15,6 +15,7 @@ from app.api.v1 import (
     candidate_interviews,
     candidate_offers,
     catalog,
+    client_api,
     commercial,
     employer,
     employer_interviews,
@@ -58,5 +59,6 @@ for module in (
     public,
     recruiter_contacts,
     commercial,
+    client_api,
 ):
     api_router.include_router(module.router)
