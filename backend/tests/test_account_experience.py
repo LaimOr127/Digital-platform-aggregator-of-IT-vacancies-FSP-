@@ -10,8 +10,9 @@ from pathlib import Path
 from typing import NamedTuple
 
 import pytest
+from httpx import AsyncClient
 from pydantic import ValidationError
-from sqlalchemy import String, func, select, text, update
+from sqlalchemy import String, func, insert, select, text, update
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
 
@@ -55,6 +56,7 @@ from app.services.account_experience import (
 )
 from app.services.updates import SeenMarks
 from tests.conftest import POSTGRES_URL
+from tests.helpers import bearer, create_vacancy
 
 
 @asynccontextmanager
@@ -108,24 +110,27 @@ async def _seed_world(db: Database) -> World:
             CompanyMember(company_id=actor.company_id, user_id=actor.user_id, role=MemberRole.OWNER)
             for actor in (employer, colleague, other_employer)
         )
-        vacancy = Vacancy(
-            company_id=company.id,
-            created_by=employer.user_id,
-            title="Developer",
-            grade=Grade.MIDDLE,
-            work_format=WorkFormat.REMOTE,
-            salary_min=100,
-            salary_max=200,
-            status=VacancyStatus.CLOSED,
-            expires_at=now,
+        vacancy_id = uuid.uuid4()
+        # Core omits newer nullable columns when the migration test seeds an older schema.
+        await session.execute(
+            insert(Vacancy.__table__).values(
+                id=vacancy_id,
+                company_id=company.id,
+                created_by=employer.user_id,
+                title="Developer",
+                grade=Grade.MIDDLE,
+                work_format=WorkFormat.REMOTE,
+                salary_min=100,
+                salary_max=200,
+                status=VacancyStatus.CLOSED,
+                expires_at=now,
+            )
         )
-        session.add(vacancy)
-        await session.flush()
         response = Application(
             direction=ApplicationDirection.RESPONSE,
             company_id=company.id,
             profile_id=profile.id,
-            vacancy_id=vacancy.id,
+            vacancy_id=vacancy_id,
             created_by=candidate.user_id,
             status=ApplicationStatus.ACCEPTED,
             responded_at=now,
@@ -271,6 +276,11 @@ async def test_onboarding_domain_records_and_idempotent_ui_mark(db: Database):
         )
     async with _session(db, world.employer) as session:
         service = AccountExperienceService(session, world.employer)
+        await session.execute(
+            update(Vacancy)
+            .where(Vacancy.created_by == world.employer.user_id)
+            .values(published_by=world.employer.user_id)
+        )
         await SeenMarks(session, world.employer.user_id).mark("applications")
         assert (await service.get_onboarding()).status == "completed"
     async with _session(db, world.colleague) as session:
@@ -493,21 +503,21 @@ async def test_concurrent_preference_patches(
         }
 
 
+async def _migrate(db: Database, operation: str, revision: str) -> None:
+    assert POSTGRES_URL is not None
+    await db.engine.dispose()
+    await asyncio.to_thread(
+        subprocess.run,
+        [sys.executable, "-m", "alembic", operation, revision],
+        cwd=Path(__file__).resolve().parents[1],
+        env={**os.environ, "DATABASE_URL_OVERRIDE": POSTGRES_URL},
+        check=True,
+    )
+
+
 @pytest.mark.skipif(not POSTGRES_URL, reason="requires PostgreSQL migrations")
 async def test_account_experience_migration_round_trip_preserves_previous_rows(db: Database):
     assert POSTGRES_URL is not None
-    backend = Path(__file__).resolve().parents[1]
-
-    async def migrate(operation: str, revision: str) -> None:
-        await db.engine.dispose()
-        await asyncio.to_thread(
-            subprocess.run,
-            [sys.executable, "-m", "alembic", operation, revision],
-            cwd=backend,
-            env={**os.environ, "DATABASE_URL_OVERRIDE": POSTGRES_URL},
-            check=True,
-        )
-
     owner = create_async_engine(POSTGRES_URL)
 
     async def historical_rows() -> dict[str, list[str]]:
@@ -531,14 +541,14 @@ async def test_account_experience_migration_round_trip_preserves_previous_rows(d
             return snapshot
 
     try:
-        await migrate("downgrade", "0025")
+        await _migrate(db, "downgrade", "0025")
         world = await _seed_world(db)
         async with _session(db, world.candidate) as session:
             await SeenMarks(session, world.candidate.user_id).mark("vacancies")
         before = await historical_rows()
         assert all(before.values())
 
-        await migrate("upgrade", "0026")
+        await _migrate(db, "upgrade", "0026")
         assert await historical_rows() == before
         async with _session(db, world.candidate) as session:
             service = AccountExperienceService(session, world.candidate)
@@ -549,7 +559,7 @@ async def test_account_experience_migration_round_trip_preserves_previous_rows(d
             for model in (AccountPreferences, AccountOnboarding):
                 assert await connection.scalar(select(func.count()).select_from(model)) == 1
 
-        await migrate("downgrade", "0025")
+        await _migrate(db, "downgrade", "0025")
         async with owner.connect() as connection:
             assert (
                 await connection.scalar(text("SELECT to_regclass('account_preferences')")) is None
@@ -557,11 +567,80 @@ async def test_account_experience_migration_round_trip_preserves_previous_rows(d
             assert await connection.scalar(text("SELECT to_regclass('account_onboarding')")) is None
         assert await historical_rows() == before
 
-        await migrate("upgrade", "0026")
+        await _migrate(db, "upgrade", "0026")
         assert await historical_rows() == before
         async with owner.connect() as connection:
             for model in (AccountPreferences, AccountOnboarding):
                 assert await connection.scalar(select(func.count()).select_from(model)) == 0
     finally:
-        await migrate("upgrade", "head")
+        await _migrate(db, "upgrade", "head")
+        await owner.dispose()
+
+
+@pytest.mark.skipif(not POSTGRES_URL, reason="requires PostgreSQL migrations")
+async def test_vacancy_publisher_round_trip_preserves_vacancies_and_unknown_history(
+    db: Database, client: AsyncClient, app
+):
+    assert POSTGRES_URL is not None
+    owner = create_async_engine(POSTGRES_URL)
+    vacancies = Vacancy.__table__
+
+    async def vacancy_snapshot() -> list[str]:
+        async with owner.connect() as connection:
+            row = func.to_jsonb(vacancies.table_valued()).op("-")("published_by")
+            return sorted(await connection.scalars(select(row.cast(String))))
+
+    async def published_actors() -> list[uuid.UUID | None]:
+        async with owner.connect() as connection:
+            return list(await connection.scalars(select(Vacancy.published_by)))
+
+    try:
+        await _migrate(db, "downgrade", "0026")
+        world = await _seed_world(db)
+        async with owner.begin() as connection:
+            historical_id = await connection.scalar(
+                update(vacancies)
+                .values(status=VacancyStatus.ACTIVE, expires_at=None)
+                .returning(vacancies.c.id)
+            )
+        assert historical_id is not None
+        historical = await vacancy_snapshot()
+
+        await _migrate(db, "upgrade", "0026a")
+        assert await vacancy_snapshot() == historical
+        assert await published_actors() == [None]
+        tokens = app.state.tokens
+        creator = tokens.issue_access(world.employer.user_id, world.employer.role)
+        publisher = tokens.issue_access(world.colleague.user_id, world.colleague.role)
+        path = "/api/v1/employer/vacancies"
+        renewed = await client.post(f"{path}/{historical_id}/publish", headers=bearer(publisher))
+        assert renewed.status_code == 200, renewed.text
+        assert renewed.json()["expires_at"] is not None
+        assert await published_actors() == [None]
+
+        draft = await create_vacancy(client, creator)
+        first = await client.post(f"{path}/{draft['id']}/publish", headers=bearer(publisher))
+        assert first.status_code == 200, first.text
+        assert set(await published_actors()) == {None, world.colleague.user_id}
+        both = await vacancy_snapshot()
+
+        await _migrate(db, "downgrade", "0026")
+        async with owner.connect() as connection:
+            assert (
+                await connection.scalar(
+                    text(
+                        "SELECT count(*) FROM information_schema.columns "
+                        "WHERE table_schema = 'public' AND table_name = 'vacancies' "
+                        "AND column_name = 'published_by'"
+                    )
+                )
+                == 0
+            )
+        assert await vacancy_snapshot() == both
+
+        await _migrate(db, "upgrade", "0026a")
+        assert await vacancy_snapshot() == both
+        assert await published_actors() == [None, None]
+    finally:
+        await _migrate(db, "upgrade", "head")
         await owner.dispose()
