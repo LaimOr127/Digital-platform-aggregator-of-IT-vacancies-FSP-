@@ -25,15 +25,6 @@
   font-weight: 650;
 }
 
-.first-steps-mark {
-  width: clamp(28px, 8vw, 36px);
-  min-width: 28px;
-  height: auto;
-  aspect-ratio: 1;
-  flex: none;
-  color: var(--accent);
-}
-
 .first-steps-body {
   padding: 0.5rem 0 0.875rem;
 }

@@ -1,8 +1,9 @@
-import { ArrowRight, Compass, X } from "lucide-react";
+import { ArrowRight, X } from "lucide-react";
 import { useId, useRef, useState } from "react";
 import { Link } from "react-router";
 import { interpolate, useLocale } from "../../i18n/LocaleProvider";
 import { Button, buttonClasses } from "../../ui/Button";
+import { Shtrikh } from "./Shtrikh";
 import "./firstSteps.css";
 
 const guideRoutes = {
@@ -48,7 +49,7 @@ export function FirstSteps({ role }: { role: GuideRole }) {
     >
       <div className="first-steps-header">
         <h2 id={id + "-title"} tabIndex={-1} ref={heading}>
-          <Compass className="first-steps-mark" aria-hidden />
+          <Shtrikh />
           {onboarding.title}
         </h2>
         <button

@@ -17,6 +17,7 @@ import { useLocale } from "../../i18n/LocaleProvider";
 import { pilotContact } from "../../lib/deployment";
 import { buttonClasses } from "../../ui/Button";
 import { Logo } from "../../ui/Logo";
+import { Shtrikh } from "../onboarding/Shtrikh";
 import "./landing.css";
 
 const journeyIcons = [BriefcaseBusiness, FileText, CalendarDays];
@@ -113,6 +114,7 @@ export function Landing() {
               </a>
             )}
             <a href="#workflow" className="landing-text-link">
+              <Shtrikh />
               {landing.seeHow}
             </a>
           </div>

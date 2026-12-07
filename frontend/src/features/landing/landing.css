@@ -28,6 +28,11 @@
 .landing-text-link:hover {
   color: var(--text);
 }
+.landing-text-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+}
 .landing-hero {
   padding-block: 4.5rem 5.5rem;
   text-align: center;
