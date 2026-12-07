@@ -43,16 +43,14 @@ export const importApi = {
   revokeGrant: (id: string) => api<void>("DELETE", `${grants}/${encodeURIComponent(id)}`, { auth: "once" }),
 };
 
-type Start = Schemas["ExternalStartIn"];
-
 export const externalApi = {
-  login: (body: Start) => api<ExternalChallenge>("POST", `${login}/start`, { body, auth: "anonymous" }),
+  login: (body: Schemas["ExternalLoginIn"]) => api<ExternalChallenge>("POST", `${login}/start`, { body, auth: "anonymous" }),
   completeLogin: (body: ExternalProof) => api<Schemas["ExternalLoginOut"]>("POST", `${login}/complete`, { body, auth: "anonymous" }),
   listIdentities: () => api<Schemas["ExternalIdentityOut"][]>("GET", link),
   link: (body: Schemas["ExternalLinkStartIn"]) =>
     api<ExternalChallenge>("POST", `${link}/start`, { body, auth: "once" }),
   completeLink: (body: ExternalProof) => api<Schemas["ExternalLinkCompleteOut"]>("POST", `${link}/complete`, { body, auth: "once" }),
   unlink: (id: string) => api<void>("DELETE", `${link}/${encodeURIComponent(id)}`, { auth: "once" }),
-  grant: (body: Start) => api<ExternalChallenge>("POST", `${grants}/start`, { body, auth: "once" }),
+  grant: (body: Schemas["ExternalStartIn"]) => api<ExternalChallenge>("POST", `${grants}/start`, { body, auth: "once" }),
   completeGrant: (body: ExternalProof) => api<Schemas["ImportGrantCompleteOut"]>("POST", `${grants}/complete`, { body, auth: "once" }),
 };

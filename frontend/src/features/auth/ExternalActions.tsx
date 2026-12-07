@@ -75,11 +75,11 @@ export function LinkExternalButton({ provider, next }: { provider: ExternalProvi
     <div>
       <Button variant="secondary" onClick={() => { setError(null); setOpen(true); }}>{label}</Button>
       {open && (
-        <Dialog open title={label} onClose={() => setOpen(false)} busy={busy}>
+        <Dialog open title={label} onClose={() => setOpen(false)} busy={busy} initialFocus="[name=current_password]">
           <form onSubmit={(event) => void submit(event)} className="grid gap-4">
             {error && <Alert>{t(error === "credentials" ? "Не удалось подтвердить пароль. Проверьте его и попробуйте ещё раз." : "Не удалось открыть страницу провайдера. Попробуйте ещё раз.")}</Alert>}
             <Field label={t("Текущий пароль IT Match")} hint={t("Пароль подтверждает привязку в IT Match.")}>
-              <PasswordInput name="current_password" autoFocus autoComplete="current-password" maxLength={128} required />
+              <PasswordInput name="current_password" autoComplete="current-password" maxLength={128} required />
             </Field>
             <div className="flex flex-wrap justify-end gap-2">
               <Button variant="secondary" disabled={busy} onClick={() => setOpen(false)}>{t("Отмена")}</Button>

@@ -82,6 +82,7 @@ describe("external authorization", () => {
     const inputUser = userEvent.setup();
     await inputUser.click(screen.getByRole("button", { name: "Привязать HeadHunter" }));
     const password = screen.getByLabelText("Текущий пароль IT Match");
+    expect(password).toHaveFocus();
     await inputUser.type(password, "fake-reauth-pass");
     await inputUser.click(screen.getByRole("button", { name: "Продолжить" }));
     expect(password).toHaveValue("");
@@ -109,6 +110,25 @@ describe("external authorization", () => {
     expect(await screen.findByTestId("destination")).toHaveTextContent(batch);
     expect(fetchMock.mock.calls.map(([url]) => url)).toEqual(["/api/v1/auth/login/external/complete", "/api/v1/auth/me"]);
     expect(input.proof).toBeNull();
+  });
+
+  it("waits for the ordinary MFA step before opening the verified admin destination", async () => {
+    const admin = { ...user, role: "admin" };
+    const fetchMock = vi.fn(async (url: string) => {
+      if (url.endsWith("/complete")) return json({ result: { mfa_token: "challenge", enrolled: true }, next: "/admin/audit" });
+      if (url.endsWith("/2fa/verify")) return json({ access_token: token, expires_in: 900 });
+      if (url.endsWith("/me")) return json(admin);
+      return json({}, 404);
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    callback(loginInput());
+    const field = await screen.findByLabelText("Код из приложения");
+    expect(screen.queryByTestId("destination")).not.toBeInTheDocument();
+    const inputUser = userEvent.setup();
+    await inputUser.type(field, "123456");
+    await inputUser.click(screen.getByRole("button", { name: "Войти" }));
+    expect(await screen.findByTestId("destination")).toHaveTextContent("/admin/audit");
+    expect(fetchMock.mock.calls.filter(([url]) => url.endsWith("/complete"))).toHaveLength(1);
   });
 
   it("awaits restoration for link complete and never retries a one-time proof on 401", async () => {

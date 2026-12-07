@@ -10,11 +10,12 @@ type Props = {
   children: ReactNode;
   wide?: boolean;
   mobileSheet?: boolean;
+  initialFocus?: string;
   /** Запрет закрытия (Esc, крестик), пока идёт операция. */
   busy?: boolean;
 };
 
-export function Dialog({ open, title, onClose, children, wide, mobileSheet, busy }: Props) {
+export function Dialog({ open, title, onClose, children, wide, mobileSheet, initialFocus, busy }: Props) {
   const t = useScreenCopy();
   const ref = useRef<HTMLDialogElement>(null);
   const titleId = useId();
@@ -27,13 +28,14 @@ export function Dialog({ open, title, onClose, children, wide, mobileSheet, busy
     if (!open || !dialog) return;
     const trigger = document.activeElement;
     dialog.showModal?.();
+    if (initialFocus) dialog.querySelector<HTMLElement>(initialFocus)?.focus({ preventScroll: true });
     return () => {
       if (dialog.open) dialog.close?.();
       if (trigger instanceof HTMLElement && trigger.isConnected) {
         trigger.focus({ preventScroll: true });
       }
     };
-  }, [open]);
+  }, [open, initialFocus]);
 
   return (
     <dialog
