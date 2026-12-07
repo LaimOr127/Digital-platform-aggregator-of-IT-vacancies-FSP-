@@ -1,4 +1,5 @@
 // Публичная проверка паспорта навыков: открывается без входа по ссылке или QR-коду.
+import { useScreenCopy } from "../../i18n/useScreenCopy";
 import { useQuery } from "@tanstack/react-query";
 import { Printer } from "lucide-react";
 import type { ReactNode } from "react";
@@ -17,6 +18,7 @@ import { LoadingBlock } from "../../ui/Spinner";
 import { Verdict } from "./Verdict";
 
 export default function PublicPassport() {
+  const t = useScreenCopy();
   const { id = "" } = useParams();
   const query = useQuery({ queryKey: ["public-passport", id], queryFn: () => publicApi.passport(id), retry: false });
   const notFound = query.error instanceof ApiError && (query.error.status === 404 || query.error.status === 422);
@@ -29,17 +31,17 @@ export default function PublicPassport() {
           {query.data?.payload && (
             <Button variant="secondary" size="sm" onClick={() => window.print()}>
               <Printer className="size-4" aria-hidden />
-              Сохранить PDF
+              {t("Сохранить PDF")}
             </Button>
           )}
         </div>
       </header>
       <main className="mx-auto max-w-4xl px-4 py-10 sm:px-6">
-        <p className="text-sm text-muted">Проверка паспорта навыков</p>
+        <p className="text-sm text-muted">{t("Проверка паспорта навыков")}</p>
         {query.isPending && <LoadingBlock />}
         {query.error && (
           <div className="mt-6">
-            <Alert>{notFound ? "Паспорт не найден: проверьте ссылку." : errorMessage(query.error)}</Alert>
+            <Alert>{notFound ? t("Паспорт не найден: проверьте ссылку.") : errorMessage(query.error)}</Alert>
           </div>
         )}
         {query.data && <PassportView passport={query.data} />}
@@ -49,6 +51,7 @@ export default function PublicPassport() {
 }
 
 function PassportView({ passport }: { passport: PassportVerify }) {
+  const t = useScreenCopy();
   const { labels, formatDate } = useFormats();
   const p = passport.payload as PassportPayload | null;
   if (!p) {
@@ -63,36 +66,35 @@ function PassportView({ passport }: { passport: PassportVerify }) {
   return (
     <div className="mt-4 flex flex-col gap-6">
       {p.demo && (
-        <Alert tone="warn">Паспорт выпущен на демо-стенде: данные ФСП тестовые, для найма не используются.</Alert>
+        <Alert tone="warn">{t("Паспорт выпущен на демо-стенде: данные ФСП тестовые, для найма не используются.")}</Alert>
       )}
       <Verdict passport={passport} verifiedByFsp={verified} />
       <Card className="flex flex-col gap-6 sm:flex-row sm:items-start sm:justify-between">
         <div>
-          <h1 className="text-3xl font-semibold tracking-tight">{p.holder.name ?? "Имя скрыто владельцем"}</h1>
+          <h1 className="text-3xl font-semibold tracking-tight">{p.holder.name ?? t("Имя скрыто владельцем")}</h1>
           <p className="mt-1 text-sm text-muted">{holderNote(p)}</p>
           {declared && (
             <p className="mt-3 text-lg">
-              {declared} <span className="text-sm text-muted">· заявлено кандидатом</span>
+              {declared} <span className="text-sm text-muted">{t("· заявлено кандидатом")}</span>
             </p>
           )}
           <div className="mt-4 flex flex-wrap gap-2">
             <Badge tone={verified ? "success" : "neutral"}>{labels.tier[p.verification_tier]}</Badge>
-            {p.fsp.rank && <Badge tone="info">Разряд: {p.fsp.rank}</Badge>}
+            {p.fsp.rank && <Badge tone="info">{t("Разряд:") + " "}{p.fsp.rank}</Badge>}
             {p.fsp.athlete_id && <Badge>ФСП {p.fsp.athlete_id}</Badge>}
           </div>
         </div>
-        <QrCode value={window.location.href} size={120} label="QR-код этой страницы проверки" />
+        <QrCode value={window.location.href} size={120} label={t("QR-код этой страницы проверки")} />
       </Card>
 
       {!p.holder.name && (
         <Alert tone="info">
-          Анонимный паспорт подтверждает навыки, но не удостоверяет личность того, кто его показывает. Попросите
-          кандидата выпустить паспорт с именем или подтвердить его в кабинете.
+          {t("Анонимный паспорт подтверждает навыки, но не удостоверяет личность того, кто его показывает. Попросите кандидата выпустить паспорт с именем или подтвердить его в кабинете.")}
         </Alert>
       )}
 
       {p.categories.length > 0 && (
-        <Section title="Категории (по данным ФСП)">
+        <Section title={t("Категории (по данным ФСП)")}>
           <ul className="flex flex-col gap-2">
             {p.categories.map((c) => (
               <li key={c} className="rounded-xl border border-line bg-surface-2 px-4 py-2.5 text-sm">
@@ -104,7 +106,7 @@ function PassportView({ passport }: { passport: PassportVerify }) {
       )}
 
       {p.fsp.achievements.length > 0 && (
-        <Section title="Подтверждено Федерацией спортивного программирования">
+        <Section title={t("Подтверждено Федерацией спортивного программирования")}>
           <ul className="flex flex-col gap-3">
             {p.fsp.achievements.map((a, i) => (
               <li key={i} className="text-sm">
@@ -117,7 +119,7 @@ function PassportView({ passport }: { passport: PassportVerify }) {
       )}
 
       {p.skills.length > 0 && (
-        <Section title="Навыки (заявлены кандидатом)">
+        <Section title={t("Навыки (заявлены кандидатом)")}>
           <ul className="flex flex-wrap gap-2">
             {p.skills.map((s) => (
               <li key={s} className="rounded-full border border-line px-3 py-1 text-sm">
@@ -128,31 +130,31 @@ function PassportView({ passport }: { passport: PassportVerify }) {
         </Section>
       )}
 
-      <Section title="Как проверить подпись самостоятельно">
+      <Section title={t("Как проверить подпись самостоятельно")}>
         <dl className="grid gap-x-6 gap-y-2 text-sm sm:grid-cols-[auto_1fr]">
-          <dt className="text-muted">Выпущен</dt>
+          <dt className="text-muted">{t("Выпущен")}</dt>
           <dd>
             {formatDate(passport.issued_at)} · {p.issuer}
           </dd>
           {p.expires_at && (
             <>
-              <dt className="text-muted">Действует до</dt>
+              <dt className="text-muted">{t("Действует до")}</dt>
               <dd>{formatDate(p.expires_at)}</dd>
             </>
           )}
-          <dt className="text-muted">Номер паспорта</dt>
+          <dt className="text-muted">{t("Номер паспорта")}</dt>
           <dd className="break-all font-mono text-xs">{passport.id}</dd>
-          <dt className="text-muted">Ключ (Ed25519)</dt>
+          <dt className="text-muted">{t("Ключ (Ed25519)")}</dt>
           <dd className="break-all font-mono text-xs">{passport.key_id}</dd>
-          <dt className="text-muted">Подпись</dt>
+          <dt className="text-muted">{t("Подпись")}</dt>
           <dd className="break-all font-mono text-xs">{passport.signature}</dd>
         </dl>
         <p className="mt-4 text-sm text-muted">
-          Подпись покрывает каноничный JSON содержимого (ключи по алфавиту, без пробелов). Публичный ключ:{" "}
+          {t("Подпись покрывает каноничный JSON содержимого (ключи по алфавиту, без пробелов). Публичный ключ:")}{" "}
           <a className="text-accent underline" href="/api/v1/public/passport-key" target="_blank" rel="noopener noreferrer">
             /api/v1/public/passport-key
           </a>
-          , данные паспорта:{" "}
+          {t(", данные паспорта:")}{" "}
           <a className="text-accent underline" href={`/api/v1/public/passport/${passport.id}`} target="_blank" rel="noopener noreferrer">
             JSON
           </a>

@@ -38,7 +38,7 @@ export function DraftDialog({ draft, form, profile, skillNames, onApply, onClose
   const listRows: { key: ListKey; label: string; items: string[] }[] = [
     {
       key: "skills",
-      label: "Стек",
+      label: t("Стек"),
       items: [...lists.skills.map((s) => skillNames.get(s) ?? s), ...lists.custom_skills],
     },
     { key: "roles", label: t("Роли"), items: lists.roles.map((r) => names.get(r) ?? r) },
@@ -71,7 +71,7 @@ export function DraftDialog({ draft, form, profile, skillNames, onApply, onClose
           ))}
         </ul>
       )}
-      {nothing && locked.length === 0 && <p className="text-sm text-muted">Новых данных нет — профиль уже содержит всё найденное.</p>}
+      {nothing && locked.length === 0 && <p className="text-sm text-muted">{t("Новых данных нет — профиль уже содержит всё найденное.")}</p>}
       <ul className="flex flex-col divide-y divide-line">
         {changes.map((change) => (
           <li key={change.field}>
@@ -85,7 +85,7 @@ export function DraftDialog({ draft, form, profile, skillNames, onApply, onClose
               <span className="min-w-0 flex-1">
                 <span className="font-medium">{change.label}</span>
                 {CLAIMED_FIELDS.includes(change.field) && (
-                  <span className="block text-xs text-muted">Заявленное значение. Подтверждает его только тест</span>
+                  <span className="block text-xs text-muted">{t("Заявленное значение. Подтверждает его только тест")}</span>
                 )}
                 <Values change={change} />
               </span>
@@ -118,7 +118,7 @@ export function DraftDialog({ draft, form, profile, skillNames, onApply, onClose
         ))}
       </ul>
       {lists.custom_skills.length > 0 && (
-        <p className="mt-3 text-xs text-muted">Нет в справочнике — добавятся как свои навыки: {lists.custom_skills.join(", ")}</p>
+        <p className="mt-3 text-xs text-muted">{t("Нет в справочнике — добавятся как свои навыки:") + " "}{lists.custom_skills.join(", ")}</p>
       )}
       <div className="mt-6 flex justify-end gap-3">
         <Button variant="ghost" onClick={onClose}>
@@ -135,7 +135,7 @@ export function DraftDialog({ draft, form, profile, skillNames, onApply, onClose
             })
           }
         >
-          Перенести в профиль
+          {t("Перенести в профиль")}
         </Button>
       </div>
     </Dialog>

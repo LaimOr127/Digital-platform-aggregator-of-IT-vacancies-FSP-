@@ -16,7 +16,7 @@ import { useInvite } from "./hooks";
 import { inviteSchema, type InviteFormInput, type InviteFormOutput } from "./schemas";
 
 const FIELDS = ["slots", "location", "interviewer", "message", "duration_minutes", "format"];
-const DURATIONS = [30, 45, 60, 90].map((m) => ({ value: String(m), label: `${m} минут` }));
+const DURATIONS = [30, 45, 60, 90];
 
 type Props = { application: EmployerApplication | null; onClose: () => void };
 
@@ -84,7 +84,7 @@ function InviteForm({ application, onDone }: { application: EmployerApplication;
         <Input type="datetime-local" {...form.register("slot3")} />
       </Field>
       <Field label={t("Длительность")}>
-        <Select options={DURATIONS} {...form.register("duration_minutes")} />
+        <Select options={DURATIONS.map((minutes) => ({ value: String(minutes), label: t("{minutes} минут", { minutes }) }))} {...form.register("duration_minutes")} />
       </Field>
       <Field label={t("Формат")}>
         <Select options={options(labels.interviewFormat)} {...form.register("format")} />

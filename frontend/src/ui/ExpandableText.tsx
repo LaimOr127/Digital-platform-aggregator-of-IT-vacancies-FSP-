@@ -25,7 +25,7 @@ export function ExpandableText({ text, className, label }: Props) {
           onClick={() => setOpen((v) => !v)}
           className="mt-1 text-sm font-medium underline underline-offset-2 hover:no-underline"
         >
-          {open ? t("Свернуть") : "Показать полностью"}
+          {open ? t("Свернуть") : t("Показать полностью")}
         </button>
       )}
     </div>

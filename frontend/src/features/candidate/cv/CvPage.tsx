@@ -1,6 +1,7 @@
 // Стандартизированный профиль кандидата на одну страницу A4: одинаковая структура для всех,
 // подтверждённое (тест, ФСП) отделено от заявленного. PDF — через печать браузера,
 // как и паспорт навыков: без серверной генерации и шрифтов в образе.
+import { useScreenCopy } from "../../../i18n/useScreenCopy";
 import { ArrowLeft, Printer } from "lucide-react";
 import type { ReactNode } from "react";
 import { Link } from "react-router";
@@ -19,6 +20,7 @@ import { useFspStatus } from "../fsp/hooks";
 import { useProfile } from "../hooks";
 
 export default function CvPage() {
+  const t = useScreenCopy();
   const profile = useProfile();
   const assessment = useAssessment();
   const fsp = useFspStatus();
@@ -29,11 +31,11 @@ export default function CvPage() {
       <header className="no-print border-b border-line">
         <div className="mx-auto flex h-16 max-w-3xl items-center justify-between gap-3 px-4 sm:px-6">
           <Link to="/app" className="inline-flex items-center gap-2 text-sm text-muted hover:text-fg">
-            <ArrowLeft className="size-4" aria-hidden />В профиль
+            <ArrowLeft className="size-4" aria-hidden />{t("В профиль")}
           </Link>
           <Button size="sm" onClick={() => window.print()} disabled={!ready}>
             <Printer className="size-4" aria-hidden />
-            Сохранить PDF
+            {t("Сохранить PDF")}
           </Button>
         </div>
       </header>
@@ -49,6 +51,7 @@ export default function CvPage() {
 type CvProps = { profile: Profile; assessment: AssessmentState; fsp?: FspStatus };
 
 function Cv({ profile: p, assessment, fsp }: CvProps) {
+  const t = useScreenCopy();
   const { labels, formatYears, formatDate, formatSalaryRange, salaryNote: SALARY_NOTE } = useFormats();
   const dictionaries = useDictionaries().data;
   const label = (list: { value: string; label: string }[] | undefined, keys: string[]) =>
@@ -58,7 +61,7 @@ function Cv({ profile: p, assessment, fsp }: CvProps) {
   const category = assessment.category;
   const facts = [
     p.city,
-    p.relocation && "готов к переезду",
+    p.relocation && t("готов к переезду"),
     p.work_formats.map((f) => labels.workFormat[f]).join(" / "),
     p.education && labels.education[p.education],
     p.experience_years !== null && p.experience_years !== undefined && `опыт ${formatYears(p.experience_years)}`,
@@ -68,7 +71,7 @@ function Cv({ profile: p, assessment, fsp }: CvProps) {
     <article className="flex flex-col gap-6 text-sm">
       <div className="flex items-start justify-between gap-4 border-b border-line pb-5">
         <div className="min-w-0">
-          <h1 className="text-2xl font-semibold tracking-tight">{p.full_name ?? "Имя не указано"}</h1>
+          <h1 className="text-2xl font-semibold tracking-tight">{p.full_name ?? t("Имя не указано")}</h1>
           <p className="mt-1 text-base">{p.title ?? (p.specialization ? labels.specialization[p.specialization] : "")}</p>
           {facts.length > 0 && <p className="mt-1 text-muted">{facts.join(" · ")}</p>}
           {contacts && <p className="mt-1">{contacts}</p>}
@@ -76,24 +79,24 @@ function Cv({ profile: p, assessment, fsp }: CvProps) {
         <Logo />
       </div>
 
-      <Block title="Категория">
+      <Block title={t("Категория")}>
         {category ? (
           <p>
             <span className="font-medium">{category.title}</span>
             <span className="text-muted">
               {" "}
-              — тест на грейд: {category.score ?? "—"} из 100
+              {t("— тест на грейд:") + " "}{category.score ?? "—"} {t("из 100")}
               {category.confirmed_at && `, подтверждено ${formatDate(category.confirmed_at)}`}
             </span>
           </p>
         ) : (
-          <p className="text-muted">Тест на грейд ещё не пройден{p.grade && ` — заявлен грейд ${labels.grade[p.grade]}`}</p>
+          <p className="text-muted">{t("Тест на грейд ещё не пройден")}{p.grade && ` — заявлен грейд ${labels.grade[p.grade]}`}</p>
         )}
       </Block>
 
-      {fsp && <Block title="Достижения ФСП">
+      {fsp && <Block title={t("Достижения ФСП")}>
         {fsp.achievements.length === 0 ? (
-          <p className="text-muted">Достижения пока не добавлены.</p>
+          <p className="text-muted">{t("Достижения пока не добавлены.")}</p>
         ) : (
           <ul className="flex flex-col gap-1">
             {fsp.achievements.slice(0, 6).map((a) => (
@@ -108,7 +111,7 @@ function Cv({ profile: p, assessment, fsp }: CvProps) {
         )}
       </Block>}
 
-      <Block title="Навыки">
+      <Block title={t("Навыки")}>
         <p>
           {p.skills.map((s, i) => (
             <span key={s.slug}>
@@ -122,34 +125,33 @@ function Cv({ profile: p, assessment, fsp }: CvProps) {
               {name}
             </span>
           ))}
-          {p.skills.length === 0 && p.custom_skills.length === 0 && <span className="text-muted">Не указаны</span>}
+          {p.skills.length === 0 && p.custom_skills.length === 0 && <span className="text-muted">{t("Не указаны")}</span>}
         </p>
-        {confirmed.size > 0 && <p className="mt-1 text-xs text-muted">Жирным — подтверждены ответами теста</p>}
+        {confirmed.size > 0 && <p className="mt-1 text-xs text-muted">{t("Жирным — подтверждены ответами теста")}</p>}
       </Block>
 
       {(p.roles.length > 0 || p.soft_skills.length > 0 || p.industries.length > 0) && (
-        <Block title="Роли и качества">
-          {p.roles.length > 0 && <p>Роли: {label(dictionaries?.roles, p.roles)}</p>}
-          {p.soft_skills.length > 0 && <p>Софт-скиллы: {label(dictionaries?.soft_skills, p.soft_skills)}</p>}
-          {p.industries.length > 0 && <p>Отрасли: {label(dictionaries?.industries, p.industries)}</p>}
+        <Block title={t("Роли и качества")}>
+          {p.roles.length > 0 && <p>{t("Роли:") + " "}{label(dictionaries?.roles, p.roles)}</p>}
+          {p.soft_skills.length > 0 && <p>{t("Софт-скиллы:") + " "}{label(dictionaries?.soft_skills, p.soft_skills)}</p>}
+          {p.industries.length > 0 && <p>{t("Отрасли:") + " "}{label(dictionaries?.industries, p.industries)}</p>}
         </Block>
       )}
 
       {(p.salary_min || p.salary_max) && (
-        <Block title="Ожидания по зарплате">
-          <p>{formatSalaryRange(p.salary_min, p.salary_max)} в месяц, {SALARY_NOTE}</p>
+        <Block title={t("Ожидания по зарплате")}>
+          <p>{formatSalaryRange(p.salary_min, p.salary_max)}{" " + t("в месяц,") + " "}{SALARY_NOTE}</p>
         </Block>
       )}
 
       {p.about && (
-        <Block title="О себе">
+        <Block title={t("О себе")}>
           <p className="whitespace-pre-line leading-relaxed">{p.about}</p>
         </Block>
       )}
 
       <p className="border-t border-line pt-4 text-xs text-muted">
-        Профиль IT Match · сформирован {formatDate(new Date().toISOString())} · категория и навыки подтверждаются
-        тестом платформы и данными Федерации спортивного программирования
+        {t("Профиль IT Match · сформирован") + " "}{formatDate(new Date().toISOString())} {t("· категория и навыки подтверждаются тестом платформы и данными Федерации спортивного программирования")}
       </p>
     </article>
   );

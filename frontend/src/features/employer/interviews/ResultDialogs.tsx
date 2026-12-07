@@ -32,21 +32,21 @@ export function CompleteDialog({ interview, onClose }: Props) {
     setError(null);
     try {
       await complete.mutateAsync({ id: interview.id, ...values });
-      notify(values.result === "passed" ? "Отмечено: успешно — можно отправить оффер" : "Результат сохранён");
+      notify(values.result === "passed" ? t("Отмечено: успешно — можно отправить оффер") : t("Результат сохранён"));
       onClose();
     } catch (err) {
       setError(applyServerErrors(err, form.setError, ["result", "feedback"]));
     }
   });
   return (
-    <Dialog open={interview !== null} title="Итог собеседования" onClose={onClose} busy={complete.isPending}>
+    <Dialog open={interview !== null} title={t("Итог собеседования")} onClose={onClose} busy={complete.isPending}>
       <form onSubmit={onSubmit} noValidate className="flex flex-col gap-4">
         {error && <Alert>{error}</Alert>}
-        <Field label="Результат" error={form.formState.errors.result?.message}>
+        <Field label={t("Результат")} error={form.formState.errors.result?.message}>
           <Select options={options(labels.interviewResult)} {...form.register("result")} />
         </Field>
-        <Field label="Отзыв для кандидата" hint="Кандидат увидит его в кабинете" error={form.formState.errors.feedback?.message}>
-          <Textarea rows={4} placeholder="Что понравилось, что стоит подтянуть" {...form.register("feedback")} />
+        <Field label={t("Отзыв для кандидата")} hint={t("Кандидат увидит его в кабинете")} error={form.formState.errors.feedback?.message}>
+          <Textarea rows={4} placeholder={t("Что понравилось, что стоит подтянуть")} {...form.register("feedback")} />
         </Field>
         <div className="flex justify-end gap-3">
           <Button variant="ghost" onClick={onClose}>
@@ -63,8 +63,9 @@ export function CompleteDialog({ interview, onClose }: Props) {
 
 /** Оффер по итогам успешного собеседования; вилка по умолчанию — из вакансии. */
 export function OfferDialog({ interview, onClose }: Props) {
+  const t = useScreenCopy();
   return (
-    <Dialog open={interview !== null} title="Оффер по итогам собеседования" onClose={onClose} wide>
+    <Dialog open={interview !== null} title={t("Оффер по итогам собеседования")} onClose={onClose} wide>
       {interview && <OfferForm interview={interview} onDone={onClose} />}
     </Dialog>
   );
@@ -87,7 +88,7 @@ function OfferForm({ interview, onDone }: { interview: EmployerInterview; onDone
     setError(null);
     try {
       await send.mutateAsync({ body: { ...values, interview_id: interview.id }, key: idempotencyKey });
-      notify("Оффер отправлен — после принятия вы увидите имя и контакты кандидата");
+      notify(t("Оффер отправлен — после принятия вы увидите имя и контакты кандидата"));
       onDone();
     } catch (err) {
       setError(applyServerErrors(err, form.setError, ["salary_min", "salary_max", "message"]));
@@ -95,20 +96,20 @@ function OfferForm({ interview, onDone }: { interview: EmployerInterview; onDone
   });
   return (
     <form onSubmit={onSubmit} noValidate className="grid gap-5 sm:grid-cols-2">
-      <p className="text-sm text-muted sm:col-span-2">Вакансия «{interview.vacancy_title}» · вилка обязательна.</p>
+      <p className="text-sm text-muted sm:col-span-2">{t("Вакансия «")}{interview.vacancy_title}{t("» · вилка обязательна.")}</p>
       {error && (
         <div className="sm:col-span-2">
           <Alert>{error}</Alert>
         </div>
       )}
-      <Field label={t("Зарплата от, ₽")} error={errors.salary_min?.message} hint="До вычета налогов">
+      <Field label={t("Зарплата от, ₽")} error={errors.salary_min?.message} hint={t("До вычета налогов")}>
         <MoneyInput {...form.register("salary_min")} />
       </Field>
       <Field label={t("Зарплата до, ₽")} error={errors.salary_max?.message}>
         <MoneyInput {...form.register("salary_max")} />
       </Field>
       <Field label={t("Сообщение кандидату")} error={errors.message?.message} className="sm:col-span-2">
-        <Textarea rows={4} placeholder="Условия, команда, следующий шаг" {...form.register("message")} />
+        <Textarea rows={4} placeholder={t("Условия, команда, следующий шаг")} {...form.register("message")} />
       </Field>
       <div className="flex justify-end gap-3 sm:col-span-2">
         <Button variant="ghost" onClick={onDone}>

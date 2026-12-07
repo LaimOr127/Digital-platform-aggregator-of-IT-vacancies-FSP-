@@ -169,7 +169,7 @@ function StatusCard({ profile }: { profile: Profile }) {
           return (
             <li key={check.label} className={done ? "flex items-center gap-2" : "flex items-center gap-2 text-muted"}>
               <Icon className={done ? "size-4 text-accent" : "size-4"} aria-hidden />
-              {check.label}
+              {t(check.label)}
               <span className="sr-only">{done ? t("— заполнено") : t("— не заполнено")}</span>
             </li>
           );

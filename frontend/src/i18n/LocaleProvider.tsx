@@ -78,6 +78,7 @@ function LocaleScope({ userId, guest, setGuest, children }: {
 
   useEffect(() => {
     document.documentElement.lang = locale;
+    document.title = dictionary[locale].common.documentTitle;
   }, [locale]);
 
   return (

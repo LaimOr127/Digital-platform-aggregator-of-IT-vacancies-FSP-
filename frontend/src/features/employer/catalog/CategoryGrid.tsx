@@ -1,4 +1,5 @@
 // Категории кандидатов: специализация x подтверждённый грейд, в ячейке — число кандидатов.
+import { useScreenCopy } from "../../../i18n/useScreenCopy";
 import type { CatalogCategory, Grade, Specialization } from "../../../api/types";
 import { cn } from "../../../lib/cn";
 import { GRADES } from "../../../lib/fields";
@@ -19,17 +20,18 @@ export function recommendedCategories(specialization: Specialization, grade: Gra
 }
 
 export function CategoryGrid({ categories, selected, recommended = [], onSelect }: Props) {
+  const t = useScreenCopy();
   const { labels } = useFormats();
   const bySlug = new Map(categories.map((c) => [c.slug, c]));
   const specializations = [...new Set(categories.map((c) => c.specialization))];
   return (
-    <section aria-label="Категории кандидатов" className="mb-6 overflow-x-auto rounded-2xl border border-line bg-surface">
+    <section aria-label={t("Категории кандидатов")} className="mb-6 overflow-x-auto rounded-2xl border border-line bg-surface">
       <table className="w-full min-w-[640px] text-sm">
-        <caption className="sr-only">Число кандидатов по специализации и подтверждённому грейду</caption>
+        <caption className="sr-only">{t("Число кандидатов по специализации и подтверждённому грейду")}</caption>
         <thead>
           <tr className="text-xs text-muted">
             <th scope="col" className="px-4 py-3 text-left font-medium">
-              Специализация
+              {t("Специализация")}
             </th>
             {GRADES.map((g) => (
               <th key={g} scope="col" className="px-2 py-3 font-medium">
@@ -74,6 +76,7 @@ type CellProps = {
 };
 
 function Cell({ category, spec, grade, selected, recommended, onSelect }: CellProps) {
+  const t = useScreenCopy();
   const { labels } = useFormats();
   const count = category?.candidates ?? 0;
   const slug = `${spec}:${grade}`;
@@ -82,7 +85,7 @@ function Cell({ category, spec, grade, selected, recommended, onSelect }: CellPr
     <button
       type="button"
       aria-pressed={active}
-      aria-label={`${labels.specialization[spec]}, ${labels.grade[grade]}: кандидатов ${count}${recommended ? ", рекомендуется" : ""}`}
+      aria-label={`${labels.specialization[spec]}, ${labels.grade[grade]}: кандидатов ${count}${recommended ? t(", рекомендуется") : ""}`}
       disabled={count === 0 && !active}
       onClick={() => onSelect(active ? undefined : slug)}
       className={cn(

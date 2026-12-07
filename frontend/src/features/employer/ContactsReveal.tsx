@@ -21,13 +21,13 @@ export function ContactsReveal({ reveal, id, note }: Props) {
       <div className="mt-4 border-t border-line pt-4">
         <Button size="sm" onClick={open} loading={reveal.isPending}>
           <Contact className="size-3.5" aria-hidden />
-          Показать контакты
+          {t("Показать контакты")}
         </Button>
       </div>
     );
   }
   const rows = [
-    ["Имя", contacts.full_name],
+    [t("Имя"), contacts.full_name],
     ["Telegram", contacts.telegram],
     [t("Телефон"), contacts.phone],
     ["Email", contacts.email],
@@ -42,7 +42,7 @@ export function ContactsReveal({ reveal, id, note }: Props) {
           </div>
         ))}
       </dl>
-      <p className="mt-3 text-xs text-muted">Просмотр контактов записан в журнал — {note}.</p>
+      <p className="mt-3 text-xs text-muted">{t("Просмотр контактов записан в журнал —") + " "}{note}.</p>
     </div>
   );
 }

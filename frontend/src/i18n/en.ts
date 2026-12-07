@@ -2,6 +2,7 @@ import type { ru } from "./ru";
 
 export const en: typeof ru = {
   common: {
+    documentTitle: "IT Match · Hiring interns and junior professionals",
     settings: "Settings",
     language: "Interface language",
     automatic: "Browser language",

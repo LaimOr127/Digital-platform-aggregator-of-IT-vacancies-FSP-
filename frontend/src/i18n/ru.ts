@@ -1,5 +1,6 @@
 export const ru = {
   common: {
+    documentTitle: "IT Match · Отбор стажёров и junior-специалистов",
     settings: "Настройки",
     language: "Язык интерфейса",
     automatic: "Язык браузера",

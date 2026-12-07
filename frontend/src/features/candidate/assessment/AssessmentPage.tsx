@@ -106,7 +106,7 @@ export function AssessmentPage() {
   );
 }
 
-const STEPS = ["Опрос", "Тест", "Категория"];
+const STEPS = ["Опрос", "Тест", "Категория"] as const;
 
 function Steps({ current }: { current: number }) {
   const t = useScreenCopy();
@@ -125,7 +125,7 @@ function Steps({ current }: { current: number }) {
             )}
           >
             <span className="tabular">{i + 1}</span>
-            {label}
+            {t(label)}
           </li>
         );
       })}
