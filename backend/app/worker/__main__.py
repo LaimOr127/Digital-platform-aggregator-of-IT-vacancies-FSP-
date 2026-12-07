@@ -8,7 +8,8 @@ from app.core.logging import get_logger, setup_logging
 from app.db.session import get_database
 from app.integrations.fsp import HttpFspClient
 from app.integrations.notifier import SmtpNotifier
-from app.worker.jobs import Job, build_jobs
+from app.services.profile_import_sources import SourceLimits
+from app.worker.jobs import Job, ProfileImportJob, build_jobs
 
 log = get_logger("worker")
 
@@ -27,7 +28,9 @@ async def main() -> None:
     setup_logging(settings.log_level)
     client = HttpFspClient(settings) if settings.fsp_enabled else None
     cipher = FieldCipher(settings.secret("field_encryption_key"))
-    jobs = build_jobs(settings, get_database(), client, cipher, SmtpNotifier(settings))
+    db = get_database()
+    jobs = build_jobs(settings, db, client, cipher, SmtpNotifier(settings))
+    jobs.append(ProfileImportJob(settings, db, cipher, client, SourceLimits(file=2, fsp=1)))
     log.info("starting %d job(s)", len(jobs))
     try:
         await asyncio.gather(*(_loop(j) for j in jobs))

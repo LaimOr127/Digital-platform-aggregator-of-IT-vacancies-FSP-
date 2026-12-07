@@ -2,6 +2,8 @@
 
 import uuid
 from abc import ABC, abstractmethod
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from datetime import UTC, datetime, timedelta
 
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -11,19 +13,37 @@ from app.core.crypto import FieldCipher
 from app.core.errors import NotFoundError, ServiceUnavailableError
 from app.core.logging import get_logger
 from app.core.ratelimit_pg import purge_expired
-from app.db.session import SYSTEM_ROLE, Database, set_rls_context
+from app.db.session import RLS_KEY, SYSTEM_ROLE, Database, set_rls_context
 from app.integrations.fsp import FspClient
 from app.integrations.notifier import Notifier
+from app.integrations.sources import SourceFailure
 from app.models import CandidateProfile, FspLink
+from app.models.enums import UserRole
 from app.repositories.applications import expire_overdue as expire_applications
 from app.repositories.audit import AuditRepository
 from app.repositories.fsp import claim_due_links
 from app.repositories.interviews import expire_overdue as expire_interviews
 from app.repositories.offers import expire_overdue
+from app.services.access import Principal
 from app.services.fsp_sync import FspSyncer, backoff
 from app.services.outbox import OutboxDelivery
+from app.services.profile_import import FspImportService
+from app.services.profile_import_batch import ProfileImportBatchService, QueuedAttempt
+from app.services.profile_import_sources import (
+    EXTERNAL_KINDS,
+    ProfileImportSources,
+    SourceLimits,
+    SourceRequest,
+    run_queued_once,
+)
+from app.services.resume.service import ResumeImportService
 
 log = get_logger(__name__)
+
+_RESUME_FILENAMES = {
+    "application/pdf": "resume.pdf",
+    "application/vnd.openxmlformats-officedocument.wordprocessingml.document": "resume.docx",
+}
 
 
 class Job(ABC):
@@ -167,6 +187,93 @@ class OutboxJob(Job):
             total += processed
             if processed == 0:
                 return total
+
+
+class ProfileImportJob(Job):
+    name, interval_seconds = "profile-import", 5
+
+    def __init__(
+        self,
+        settings: Settings,
+        db: Database,
+        cipher: FieldCipher,
+        client: FspClient | None,
+        limits: SourceLimits,
+    ) -> None:
+        self.settings = settings
+        self.db = db
+        self.cipher = cipher
+        self.client = client
+        self.limits = limits
+
+    async def run(self) -> None:
+        selected = await run_queued_once(
+            list_queued=self._list_queued, execute_attempt=self._execute_attempt
+        )
+        if selected:
+            log.info("profile import: selected %d attempt(s)", selected)
+
+    def _paused_kinds(self) -> tuple[str, ...]:
+        if self.settings.fsp_enabled and self.client is not None:
+            return EXTERNAL_KINDS
+        return (*EXTERNAL_KINDS, "fsp")
+
+    @asynccontextmanager
+    async def _store(self) -> AsyncIterator[ProfileImportBatchService]:
+        async with self.db.sessionmaker.begin() as session:
+            await set_rls_context(session, None, SYSTEM_ROLE)
+            yield ProfileImportBatchService(session, self.cipher)
+
+    async def _list_queued(self, *, limit: int) -> tuple[QueuedAttempt, ...]:
+        async with self._store() as store:
+            return await store.list_queued_attempts(limit=limit, paused_kinds=self._paused_kinds())
+
+    async def _execute_attempt(self, attempt: QueuedAttempt) -> None:
+        ids = (attempt.actor_id, attempt.batch_id, attempt.item_id, attempt.attempt_id)
+        async with self._store() as store:
+            claim = await store.start_attempt(*ids, paused=attempt.kind in self._paused_kinds())
+        if claim is None:
+            return
+
+        async def before_io() -> bool:
+            async with self._store() as store:
+                return await store.check_attempt(
+                    *ids, claim.claim_token, paused=claim.kind in self._paused_kinds()
+                )
+
+        async with self.db.sessionmaker() as session:
+            principal = Principal(user_id=claim.actor_id, role=UserRole.CANDIDATE)
+            # Apply actor RLS when the importer first uses the DB, after the separate guard.
+            session.sync_session.info[RLS_KEY] = (principal.user_id, principal.role)
+            sources = ProfileImportSources(
+                self.settings,
+                limits=self.limits,
+                resume_import=ResumeImportService(session, principal, ai=None),
+                fsp_import=FspImportService(session, principal, self.client)
+                if self.client is not None
+                else None,
+                before_io=before_io,
+            )
+            # The upload stores its verified media type, without the original name.
+            request = SourceRequest(
+                item_id=claim.item_id,
+                attempt_id=claim.attempt_id,
+                kind=claim.kind,
+                content=claim.content,
+                filename=_RESUME_FILENAMES.get(claim.media_type, ""),
+                content_type=claim.media_type,
+            )
+            try:
+                result = await sources.run(request)
+            except SourceFailure as exc:
+                outcome = {"error_code": exc.code, "retryable": exc.retryable}
+            else:
+                outcome = {"data": result.data, "attribution": result.attribution}
+
+        async with self._store() as store:
+            await store.finish_attempt(
+                *ids, claim.claim_token, paused=claim.kind in self._paused_kinds(), **outcome
+            )
 
 
 def build_jobs(
