@@ -30,6 +30,7 @@ from app.services.access import Action, Principal, policy
 from app.services.assessment import views
 from app.services.assessment.engine import GeneratedItem, assemble, evaluate
 from app.services.assessment.policy import CHANGE_COOLDOWN, AttemptRecord, decide
+from app.services.candidates import mark_profile_written
 from app.services.common import resolve_skills
 from app.services.specializations import GRADE_ORDER, level
 
@@ -78,6 +79,9 @@ class AssessmentService:
         profile.roles = data.roles
         profile.skills = await resolve_skills(SkillRepository(self.session), data.skills)
         profile.survey_at = now
+        mark_profile_written(
+            profile, {"specialization", "grade", "experience_years", "roles", "skills"}
+        )
         await self.audit.record("assessment.survey", self.principal.user_id, "profile", profile.id)
         await self.session.commit()
         return await self.state()
@@ -142,6 +146,7 @@ class AssessmentService:
             profile.grade_confirmed_at = now
             profile.assessment_score = outcome.score
             profile.confirmed_skills = list(outcome.skills)
+            mark_profile_written(profile, {"grade"})
         profile.last_activity_at = now
         await self.audit.record(
             "assessment.completed",

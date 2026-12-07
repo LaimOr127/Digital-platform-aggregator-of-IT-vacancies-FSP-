@@ -38,6 +38,16 @@ _PLAIN_FIELDS = (
 )
 
 
+def mark_profile_written(profile: CandidateProfile, fields: set[str]) -> None:
+    profile.version += 1
+    if fields.intersection(profile.import_provenance):
+        profile.import_provenance = {
+            field: origin
+            for field, origin in profile.import_provenance.items()
+            if field not in fields
+        }
+
+
 class CandidateService:
     def __init__(self, session: AsyncSession, principal: Principal, cipher: FieldCipher) -> None:
         policy.ensure(principal, Action.PROFILE_MANAGE_OWN)
@@ -47,10 +57,22 @@ class CandidateService:
         self.skills = SkillRepository(session)
 
     async def get_profile(self) -> ProfileOut:
-        return self._to_out(await self.profiles.own_or_404())
+        return self.profile_out(await self.profiles.own_or_404())
 
     async def update_profile(self, data: ProfileUpdateIn) -> ProfileOut:
-        profile = await self.profiles.own_or_404()
+        profile = await self.profiles.own_or_404(for_update=True)
+        edited = set(data.model_fields_set)
+        if "contacts" in edited:
+            before = self.profile_out(profile).contacts.model_dump()
+            after = (data.contacts or Contacts()).model_dump()
+            edited.update(f"contacts.{key}" for key in before if before[key] != after[key])
+        await self.apply_update(profile, data)
+        mark_profile_written(profile, edited)
+        await self.session.commit()
+        return self.profile_out(profile)
+
+    async def apply_update(self, profile: CandidateProfile, data: ProfileUpdateIn) -> None:
+        """Write fields on the caller's locked profile without committing the transaction."""
         changes = data.model_dump(exclude_unset=True)
         apply_fields(profile, changes, _PLAIN_FIELDS)
         apply_salary(profile, changes)
@@ -68,8 +90,6 @@ class CandidateService:
                 raise InvalidStateError("категория подтверждена тестом — сменить её можно в опросе")
             profile.specialization = data.specialization
         profile.last_activity_at = datetime.now(UTC)  # обновлённый профиль — актуальный
-        await self.session.commit()
-        return self._to_out(profile)
 
     def _encrypt(self, p: CandidateProfile, field: str, value: str | None) -> str | None:
         return self.cipher.encrypt(value, profile_field_context(field, p.user_id))
@@ -83,7 +103,7 @@ class CandidateService:
             log.warning("undecryptable field %s in profile %s", field, p.id)
             return None
 
-    def _to_out(self, p: CandidateProfile) -> ProfileOut:
+    def profile_out(self, p: CandidateProfile) -> ProfileOut:
         contacts_raw = self._decrypt(p, "contacts", p.contacts_enc)
         return ProfileOut(
             anon_id=p.anon_id,

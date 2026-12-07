@@ -23,6 +23,13 @@ from app.models.interview import Interview
 from app.models.notify import EmailToken, OutboxMessage
 from app.models.offer import ContactReveal, Offer
 from app.models.passport import Passport
+from app.models.profile_import_batch import (
+    ProfileImportAttempt,
+    ProfileImportBatch,
+    ProfileImportItem,
+    ProfileImportRequest,
+    ProviderGrant,
+)
 from app.models.recruiter_contacts import (
     ContactQuotaWindow,
     ContactRecipient,
@@ -66,6 +73,11 @@ __all__ = [
     "Offer",
     "OutboxMessage",
     "Passport",
+    "ProfileImportAttempt",
+    "ProfileImportBatch",
+    "ProfileImportItem",
+    "ProfileImportRequest",
+    "ProviderGrant",
     "RecruiterContactChannel",
     "RecruiterContactOpening",
     "RefreshToken",

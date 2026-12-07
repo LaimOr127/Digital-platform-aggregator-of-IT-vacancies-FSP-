@@ -28,7 +28,7 @@ class CandidateProfileRepository(BaseRepository[CandidateProfile]):
         """Свой профиль; for_update блокирует строку (параллельные выпуск/отвязка/привязка)."""
         stmt = self._select().limit(1)
         if for_update:
-            stmt = stmt.with_for_update()
+            stmt = stmt.with_for_update().execution_options(populate_existing=True)
         profile = (await self.session.execute(stmt)).scalar_one_or_none()
         if profile is None:
             raise NotFoundError("profile not found")
