@@ -3701,11 +3701,6 @@ export interface components {
          */
         ImportApplyOut: {
             /**
-             * Apply Id
-             * Format: uuid
-             */
-            apply_id: string;
-            /**
              * Batch Id
              * Format: uuid
              */
@@ -3730,8 +3725,11 @@ export interface components {
              * Format: uuid
              */
             batch_id: string;
-            /** Base Profile Version */
-            base_profile_version: string;
+            /**
+             * Base Profile Version
+             * @description Версия профиля на момент создания пакета, если она сохранена.
+             */
+            base_profile_version?: string | null;
             /**
              * Profile Version
              * @description Текущая версия профиля при чтении.
