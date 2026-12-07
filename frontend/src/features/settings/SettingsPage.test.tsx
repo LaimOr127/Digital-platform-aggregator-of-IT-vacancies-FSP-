@@ -23,6 +23,19 @@ function device() {
 }
 
 describe("account preferences", () => {
+  it("uses a regional language hint without transferring it to the account", async () => {
+    vi.spyOn(navigator, "languages", "get").mockReturnValue(["fr-GB"]);
+    const preferences: AccountPreferences = { locale: null, country: "KZ", currency: "KZT", timezone: "UTC" };
+    const calls = serveRoutes({ "/account/preferences": () => json(preferences) });
+    device();
+
+    expect(await screen.findByRole("textbox", { name: "Country" })).toHaveValue("KZ");
+    expect(screen.getByRole("textbox", { name: "Account currency" })).toHaveValue("KZT");
+    expect(screen.getByRole("textbox", { name: "Time zone" })).toHaveValue("UTC");
+    expect(screen.getByRole("combobox", { name: "Interface language" })).toHaveValue("");
+    expect(bodyOf(calls, "/account/preferences")).toEqual({ initialize: { timezone: expect.any(String) } });
+  });
+
   it("transfers a guest choice atomically and loads it on a fresh device without changing country, currency or explicit UTC", async () => {
     localStorage.setItem("itmatch.locale", "en");
     let preferences: AccountPreferences = { locale: null, country: "KZ", currency: "KZT", timezone: "UTC" };

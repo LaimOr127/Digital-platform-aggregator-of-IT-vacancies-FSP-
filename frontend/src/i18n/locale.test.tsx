@@ -21,6 +21,34 @@ describe("interface language", () => {
   it("negotiates supported browser languages and falls back to Russian", () => {
     expect(browserLocale(["zh-Hans", "en-GB", "ru"])).toBe("en");
     expect(browserLocale(["zh-Hans"])).toBe("ru");
+    expect(browserLocale(["fr-GB", "ru-RU"])).toBe("ru");
+  });
+
+  it("uses the first explicitly declared region if no browser language is supported", () => {
+    for (const language of ["fr-GB", "es-US", "fr-Latn-au", "fr-NZ"]) {
+      expect(browserLocale([language])).toBe("en");
+    }
+    expect(browserLocale(["fr-FR", "de-GB"])).toBe("ru");
+    for (const language of ["fr-XX", "fr-CA", "fr-GB-@", "fr-u-rg-gbzzzz", "fr-x-gb"]) {
+      expect(browserLocale([language])).toBe("ru");
+    }
+  });
+
+  it("respects a manual choice over the regional hint and returns to an unsaved hint in automatic mode", async () => {
+    vi.spyOn(navigator, "languages", "get").mockReturnValue(["fr-GB"]);
+    localStorage.setItem("itmatch.locale", "ru");
+    const user = userEvent.setup();
+    const landing = renderWithApp(<LocaleProvider><Landing /></LocaleProvider>);
+    expect(screen.getByRole("heading", { name: /Хорошая работа/ })).toBeVisible();
+    await user.selectOptions(screen.getByRole("combobox", { name: "Язык интерфейса" }), "");
+    expect(screen.getByRole("heading", { name: /A job that fits/ })).toBeVisible();
+    expect(screen.getByRole("combobox", { name: "Interface language" })).toHaveValue("");
+    expect(localStorage.getItem("itmatch.locale")).toBeNull();
+    landing.unmount();
+
+    renderWithApp(<LocaleProvider><Landing /></LocaleProvider>);
+    expect(screen.getByRole("heading", { name: /A job that fits/ })).toBeVisible();
+    expect(localStorage.getItem("itmatch.locale")).toBeNull();
   });
 
   it("can explicitly choose the language already provided by the browser", async () => {

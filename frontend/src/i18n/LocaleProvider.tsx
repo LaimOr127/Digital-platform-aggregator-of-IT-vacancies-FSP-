@@ -7,6 +7,7 @@ import { ru } from "./ru";
 const dictionary = { ru, en };
 export type Locale = keyof typeof dictionary;
 const storageKey = "itmatch.locale";
+const englishHintRegions = new Set(["GB", "US", "AU", "NZ"]);
 
 export function supportedLocale(value: string): Locale | null {
   const language = value.toLowerCase().split("-")[0];
@@ -14,11 +15,18 @@ export function supportedLocale(value: string): Locale | null {
 }
 
 export function browserLocale(languages: readonly string[] = navigator.languages): Locale {
+  let region: string | undefined;
   for (const language of languages) {
-    const locale = supportedLocale(language);
-    if (locale) return locale;
+    try {
+      const tag = new Intl.Locale(language);
+      const locale = supportedLocale(tag.language);
+      if (locale) return locale;
+      region ??= tag.region;
+    } catch (error) {
+      if (!(error instanceof RangeError)) throw error;
+    }
   }
-  return "ru";
+  return region && englishHintRegions.has(region) ? "en" : "ru";
 }
 
 function readLocale(): Locale | null {
