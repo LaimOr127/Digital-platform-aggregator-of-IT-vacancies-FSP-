@@ -11,6 +11,7 @@ from fastapi.responses import JSONResponse
 from app.api.deps import CipherDep, PrincipalDep, SessionDep, require
 from app.api.v1.auth import AuthLimited, _respond
 from app.core.errors import AppError, ErrorOut, ServiceUnavailableError
+from app.core.ratelimit import check_rate_limit
 from app.models.enums import UserRole
 from app.schemas.auth import MfaChallengeOut
 from app.schemas.external_identity import (
@@ -204,6 +205,7 @@ async def link_start(
 
     Неверный пароль даёт 403 wrong_password без challenge.
     """
+    await check_rate_limit(request, "login_email", key=f"account:{principal.user_id}")
     data.next = _role_next(data.next, principal.role)
     return await _begin("link", data, service, request, response)
 

@@ -586,6 +586,35 @@ async def test_current_password_is_private_to_authenticated_link_start(client, a
     assert secret not in res.text and secret not in str(res.headers) and secret not in caplog.text
 
 
+async def test_link_start_rate_limited_per_account_before_begin(client, app):
+    headers = bearer(await register_candidate(client))
+    other_headers = bearer(await register_candidate(client))
+    app.state.rate_limits["login_email"] = (1, 3600)
+    port = AsyncMock()
+    port.begin.side_effect = WrongPasswordError()
+    app.state.external_identity_operations = Mock(return_value=port)
+    credentials = {"provider": "example", "current_password": uuid4().hex}
+
+    res = await client.post(LINK + "/start", headers=headers, json=credentials)
+    assert res.status_code == 403 and res.json()["error"]["code"] == "wrong_password"
+    port.begin.assert_awaited_once()
+
+    retry = {"provider": "another", "current_password": uuid4().hex}
+    res = await client.post(LINK + "/start", headers=headers, json=retry)
+    assert res.status_code == 429 and res.json()["error"]["code"] == "rate_limited"
+    assert retry["current_password"] not in res.text and "set-cookie" not in res.headers
+    port.begin.assert_awaited_once()
+
+    res = await client.post(
+        API + "/candidate/account/delete", headers=headers, json={"password": uuid4().hex}
+    )
+    assert res.status_code == 429 and res.json()["error"]["code"] == "rate_limited"
+
+    res = await client.post(LINK + "/start", headers=other_headers, json=retry)
+    assert res.status_code == 403 and res.json()["error"]["code"] == "wrong_password"
+    assert port.begin.await_count == 2
+
+
 async def test_link_requires_session_before_denied_exchange(client, app):
     headers = bearer(await register_candidate(client))
     operation_id = uuid4()
