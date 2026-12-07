@@ -1,6 +1,7 @@
 """Executable supported operations; no scraping, identity linking or external applications."""
 
 import uuid
+from dataclasses import dataclass, field
 from typing import Any
 
 from app.core.config import Settings
@@ -18,6 +19,33 @@ from app.services.source_capabilities import (
     require_capability,
     source_capability,
 )
+
+
+@dataclass(frozen=True)
+class SourceResult:
+    """JSON-compatible draft plus provenance; never saves or merges a profile."""
+
+    kind: str
+    data: dict[str, Any] = field(repr=False)
+    attribution: dict[str, Any]
+
+
+class SourceFailure(Exception):
+    """Safe machine-readable adapter failure, independent of HTTP status mapping."""
+
+    def __init__(self, code: str, *, retryable: bool = False) -> None:
+        self.code = code
+        self.retryable = retryable
+        super().__init__(code)
+
+
+def profile_source_result(kind: str, draft: ProfileDraftOut) -> SourceResult:
+    # 'source' is transport metadata, not a candidate-editable profile field.
+    return SourceResult(
+        kind=kind,
+        data=draft.model_dump(mode="json", exclude={"source"}),
+        attribution={"source": kind, "parser": draft.source},
+    )
 
 
 def extract_source_text(source: Source, data: bytes, settings: Settings) -> str:
