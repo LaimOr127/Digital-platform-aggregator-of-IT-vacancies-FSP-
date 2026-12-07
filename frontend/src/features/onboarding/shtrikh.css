@@ -1,0 +1,21 @@
+.shtrikh {
+  width: 28px;
+  height: 28px;
+  flex: none;
+  pointer-events: none;
+  filter: drop-shadow(0 0 0.75px #b2c6ed75);
+}
+
+@media (min-width: 375px) {
+  .shtrikh {
+    width: 32px;
+    height: 32px;
+  }
+}
+
+@media (min-width: 1024px) {
+  .shtrikh {
+    width: 36px;
+    height: 36px;
+  }
+}

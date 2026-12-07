@@ -1,3 +1,4 @@
+import { useScreenCopy } from "../i18n/useScreenCopy";
 import type { ReactNode } from "react";
 import { Button } from "./Button";
 import { Dialog } from "./Dialog";
@@ -16,12 +17,13 @@ type Props = {
 
 /** Подтверждение необратимого действия: закрыть нельзя, пока запрос выполняется. */
 export function ConfirmDialog({ open, title, confirmLabel, pending, onConfirm, onClose, children, tone = "danger" }: Props) {
+  const t = useScreenCopy();
   return (
     <Dialog open={open} title={title} onClose={onClose} busy={pending}>
       <div className="text-sm text-muted">{children}</div>
       <div className="mt-6 flex justify-end gap-3">
         <Button variant="ghost" onClick={onClose} disabled={pending}>
-          Отмена
+          {t("Отмена")}
         </Button>
         <Button variant={tone} onClick={onConfirm} loading={pending}>
           {confirmLabel}

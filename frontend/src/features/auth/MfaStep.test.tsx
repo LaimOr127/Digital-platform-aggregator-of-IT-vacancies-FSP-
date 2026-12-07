@@ -1,10 +1,11 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { MemoryRouter, Route, Routes } from "react-router";
+import { MemoryRouter, Route, Routes, useLocation } from "react-router";
 import { session } from "../../api/session";
 import { AuthProvider } from "../../auth/AuthProvider";
+import { LocaleProvider } from "../../i18n/LocaleProvider";
 import AuthPage from "./AuthPage";
 
 const json = (body: unknown, status = 200) =>
@@ -24,16 +25,23 @@ function serve(routes: Routes) {
   vi.stubGlobal("fetch", fetchMock);
 }
 
-function renderLogin() {
+function AdminPage() {
+  const { pathname, search } = useLocation();
+  return <p>кабинет администратора <span data-testid="destination">{pathname + search}</span></p>;
+}
+
+function renderLogin(entry = "/login") {
   render(
     <QueryClientProvider client={new QueryClient()}>
       <AuthProvider>
-        <MemoryRouter initialEntries={["/login"]}>
-          <Routes>
-            <Route path="/login" element={<AuthPage mode="login" />} />
-            <Route path="/admin" element={<p>кабинет администратора</p>} />
-          </Routes>
-        </MemoryRouter>
+        <LocaleProvider>
+          <MemoryRouter initialEntries={[entry]}>
+            <Routes>
+              <Route path="/login" element={<AuthPage mode="login" />} />
+              <Route path="/admin/*" element={<AdminPage />} />
+            </Routes>
+          </MemoryRouter>
+        </LocaleProvider>
       </AuthProvider>
     </QueryClientProvider>,
   );
@@ -45,10 +53,43 @@ async function submitPassword() {
   await userEvent.click(screen.getByRole("button", { name: "Войти" }));
 }
 
-beforeEach(() => session.clear());
-afterEach(() => vi.unstubAllGlobals());
+beforeEach(() => {
+  session.clear();
+  vi.spyOn(navigator, "languages", "get").mockReturnValue(["ru-RU"]);
+});
+afterEach(() => {
+  localStorage.clear();
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+});
 
 describe("admin two-factor login", () => {
+  it("sends the same guest language on both steps and preserves next", async () => {
+    const next = "/admin/users?view=locked";
+    localStorage.setItem("itmatch.locale", "en");
+    serve({
+      "/auth/login": () => json({ mfa_required: true, mfa_token: "mfa-1", enrolled: true }),
+      "/auth/2fa/verify": () => json({ access_token: "t", token_type: "bearer", expires_in: 900 }),
+      "/auth/me": () => json(admin),
+      "/account/preferences": () => json({ locale: null, timezone: "UTC", currency: "RUB", country: "RU" }),
+    });
+    renderLogin(`/login?next=${encodeURIComponent(next)}`);
+    fireEvent.change(await screen.findByLabelText("Email"), { target: { value: "admin@example.org" } });
+    fireEvent.change(screen.getByLabelText("Password"), { target: { value: "Str0ng-pass-42" } });
+    await userEvent.click(screen.getByRole("button", { name: "Sign in" }));
+    const code = await screen.findByLabelText("Authenticator code");
+    expect(session.get()).toBeNull();
+    expect(calls("/auth/me")).toHaveLength(0);
+    fireEvent.change(code, { target: { value: "123456" } });
+    await userEvent.click(screen.getByRole("button", { name: "Sign in" }));
+    expect(await screen.findByTestId("destination")).toHaveTextContent(next);
+    for (const path of ["/auth/login", "/auth/2fa/verify"]) {
+      expect(calls(path)).toHaveLength(1);
+      expect(new Headers(calls(path)[0][1].headers).get("Accept-Language")).toBe("en");
+    }
+    expect(JSON.parse(calls("/auth/2fa/verify")[0][1].body)).toEqual({ mfa_token: "mfa-1", code: "123456" });
+  });
+
   it("enrolls the authenticator on first login, then signs in with a code", async () => {
     serve({
       "/auth/login": () => json({ mfa_required: true, mfa_token: "mfa-1", enrolled: false }),

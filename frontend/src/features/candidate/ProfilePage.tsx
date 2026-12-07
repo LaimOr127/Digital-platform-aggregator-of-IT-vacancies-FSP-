@@ -1,3 +1,4 @@
+import { useScreenCopy } from "../../i18n/useScreenCopy";
 import { BadgeCheck, CircleCheck, CircleDashed, FileText, Link2 } from "lucide-react";
 import { motion } from "motion/react";
 import { useEffect, useState } from "react";
@@ -6,9 +7,9 @@ import { useSkills } from "../../api/queries";
 import type { Profile } from "../../api/types";
 import { errorMessage } from "../../api/errors";
 import { fspEnabled } from "../../lib/deployment";
-import { labels } from "../../lib/format";
+import { useFormats } from "../../i18n/useFormats";
 import { searchTone } from "../../lib/tones";
-import { requestedVacancy } from "../../lib/vacancyLink";
+import { requestedVacancy, withNext } from "../../lib/vacancyLink";
 import { Alert } from "../../ui/Alert";
 import { PageHeader } from "../../ui/AppShell";
 import { Badge } from "../../ui/Badge";
@@ -20,8 +21,11 @@ import { DeleteAccountCard } from "./DeleteAccountCard";
 import { PrivacyCard } from "./PrivacyCard";
 import { useProfile } from "./hooks";
 import { ProfileForm } from "./ProfileForm";
+import { newImportPath } from "./import/batch";
+import type { AppliedProfile } from "./import/ImportWorkspace";
 
-export function ProfilePage() {
+export function ProfilePage({ active = true, applied }: { active?: boolean; applied?: AppliedProfile } = {}) {
+  const t = useScreenCopy();
   const profile = useProfile();
   const skills = useSkills();
   const error = profile.error ?? skills.error;
@@ -31,40 +35,44 @@ export function ProfilePage() {
   const vacancy = requestedVacancy(params.get("next"));
   const [autoFsp] = useState(() => params.get("import") === "fsp");
   useEffect(() => {
-    if (params.has("import")) {
+    if (active && params.has("import")) {
       const rest = new URLSearchParams(params);
       rest.delete("import");
       setParams(rest, { replace: true });
     }
-  }, [params, setParams]);
+  }, [active, params, setParams]);
 
   return (
     <>
       <PageHeader
-        title="Мой профиль"
-        text="Работодатели видят профиль анонимно и приходят к вам сами — с вакансией и зарплатной вилкой."
+        title={t("Мой профиль")}
+        text={t("Работодатели видят профиль анонимно и приходят к вам сами — с вакансией и зарплатной вилкой.")}
       >
         <Link to="/cv" className={buttonClasses("secondary", "md")}>
           <FileText className="size-4" aria-hidden />
-          PDF-профиль
+          {t("PDF-профиль")}
+        </Link>
+        <Link to={withNext(newImportPath, vacancy)} className={buttonClasses("secondary")}>
+          {t("Пакетный импорт")}
         </Link>
       </PageHeader>
       {vacancy && (
         <div className="mb-6 flex flex-wrap items-center gap-3">
-          <p className="text-sm text-muted">Добавьте контакт и сохраните профиль, затем вернитесь к отклику.</p>
-          <Link to={vacancy} className={buttonClasses("secondary", "sm")}>Вернуться к вакансии</Link>
+          <p className="text-sm text-muted">{t("Добавьте контакт и сохраните профиль, затем вернитесь к отклику.")}</p>
+          <Link to={vacancy} className={buttonClasses("secondary", "sm")}>{t("Вернуться к вакансии")}</Link>
         </div>
       )}
       {error && <Alert>{errorMessage(error)}</Alert>}
       {!error && (!profile.data || !skills.data) && <LoadingBlock />}
       {profile.data && !profile.data.confirmed_grade && <OnboardingCard surveyed={Boolean(profile.data.specialization)} />}
       {profile.data && skills.data && (
-        <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_320px]">
+        <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-[minmax(0,1fr)_320px]">
           <ProfileForm
             profile={profile.data}
             skills={skills.data}
             fspLinked={profile.data.verification_tier === "verified_fsp"}
             autoFsp={autoFsp}
+            applied={applied}
           />
           <aside className="flex flex-col gap-6 lg:sticky lg:top-24">
             <GradeCard profile={profile.data} />
@@ -81,17 +89,17 @@ export function ProfilePage() {
 
 /** Главный шаг: без категории кандидат не попадает в выдачу работодателей. */
 function OnboardingCard({ surveyed }: { surveyed: boolean }) {
+  const t = useScreenCopy();
   return (
     <Card className="mb-6 flex flex-wrap items-center justify-between gap-4 border-accent/40 bg-accent/5">
       <div className="max-w-2xl">
-        <CardTitle>{surveyed ? "Подтвердите грейд тестом" : "Пройдите опрос и тест"}</CardTitle>
+        <CardTitle>{surveyed ? t("Подтвердите грейд тестом") : t("Пройдите опрос и тест")}</CardTitle>
         <p className="mt-1 text-sm text-muted">
-          Работодатели ищут кандидатов по категориям: специализация и грейд, подтверждённый тестом. Это 25 минут —
-          и вы в выдаче.
+          {t("Работодатели ищут кандидатов по категориям: специализация и грейд, подтверждённый тестом. Это 25 минут — и вы в выдаче.")}
         </p>
       </div>
       <Link to="/app/assessment" className={buttonClasses("primary", "md")}>
-        {surveyed ? "К тесту" : "Начать"}
+        {surveyed ? t("К тесту") : t("Начать")}
       </Link>
     </Card>
   );
@@ -99,36 +107,40 @@ function OnboardingCard({ surveyed }: { surveyed: boolean }) {
 
 /** Текущий грейд на «Основной информации»; тест и история — на подвкладке «Грейд». */
 function GradeCard({ profile }: { profile: Profile }) {
+  const { labels } = useFormats();
+  const t = useScreenCopy();
   const confirmed = profile.confirmed_grade;
   return (
     <Card>
-      <CardTitle>Грейд</CardTitle>
-      <p className="mt-3 text-2xl font-semibold">{confirmed ? labels.grade[confirmed] : "Не подтверждён"}</p>
+      <CardTitle>{t("Грейд")}</CardTitle>
+      <p className="mt-3 text-2xl font-semibold">{confirmed ? labels.grade[confirmed] : t("Не подтверждён")}</p>
       <p className="mt-1 text-sm text-muted">
         {confirmed && profile.specialization
-          ? `${labels.specialization[profile.specialization]} · подтверждён тестом${
+          ? `${t("{specialization} · подтверждён тестом", { specialization: labels.specialization[profile.specialization] })}${
               profile.assessment_score !== null && profile.assessment_score !== undefined
-                ? `, ${profile.assessment_score} из 100`
+                ? t(", {score} из 100", { score: profile.assessment_score })
                 : ""
             }`
           : profile.grade
-            ? `Заявлен: ${labels.grade[profile.grade]}. Подтвердите его тестом, чтобы попасть в каталог.`
-            : "Пройдите опрос и тест, чтобы попасть в каталог работодателей."}
+            ? t("Заявлен: {level}. Подтвердите его тестом, чтобы попасть в каталог.", { level: labels.grade[profile.grade] })
+            : t("Пройдите опрос и тест, чтобы попасть в каталог работодателей.")}
       </p>
       <Link to="/app/assessment" className={buttonClasses("secondary", "sm", "mt-4 w-full")}>
-        Подробнее
+        {t("Подробнее")}
       </Link>
     </Card>
   );
 }
 
 function StatusCard({ profile }: { profile: Profile }) {
+  const { labels } = useFormats();
+  const t = useScreenCopy();
   const { percent } = completeness(profile);
   const verified = profile.verification_tier === "verified_fsp";
   return (
     <Card>
       <div className="flex items-center justify-between">
-        <CardTitle>Статус профиля</CardTitle>
+        <CardTitle>{t("Статус профиля")}</CardTitle>
         <CatalogBadge profile={profile} />
       </div>
       <p className="mt-3 text-sm">
@@ -136,7 +148,7 @@ function StatusCard({ profile }: { profile: Profile }) {
       </p>
       <div className="mt-5">
         <div className="flex items-baseline justify-between text-sm">
-          <span className="text-muted">Заполненность</span>
+          <span className="text-muted">{t("Заполненность")}</span>
           <span className="font-semibold tabular">{percent}%</span>
         </div>
         <div
@@ -145,7 +157,7 @@ function StatusCard({ profile }: { profile: Profile }) {
           aria-valuenow={percent}
           aria-valuemin={0}
           aria-valuemax={100}
-          aria-label="Заполненность профиля"
+          aria-label={t("Заполненность профиля")}
         >
           <motion.div
             className="h-full rounded-full bg-accent"
@@ -163,14 +175,14 @@ function StatusCard({ profile }: { profile: Profile }) {
           return (
             <li key={check.label} className={done ? "flex items-center gap-2" : "flex items-center gap-2 text-muted"}>
               <Icon className={done ? "size-4 text-accent" : "size-4"} aria-hidden />
-              {check.label}
-              <span className="sr-only">{done ? "— заполнено" : "— не заполнено"}</span>
+              {t(check.label)}
+              <span className="sr-only">{done ? t("— заполнено") : t("— не заполнено")}</span>
             </li>
           );
         })}
       </ul>
       <div className="mt-5 border-t border-line pt-4 text-sm">
-        <span className="text-muted">Уровень подтверждения: </span>
+        <span className="text-muted">{t("Уровень подтверждения:") + " "}</span>
         {fspEnabled && <span className={verified ? "text-accent" : undefined}>{labels.tier[profile.verification_tier]}</span>}
       </div>
     </Card>
@@ -178,27 +190,29 @@ function StatusCard({ profile }: { profile: Profile }) {
 }
 
 function CatalogBadge({ profile }: { profile: Profile }) {
-  if (profile.is_hidden) return <Badge tone="warn">Скрыт</Badge>;
-  if (profile.search_status === "closed") return <Badge tone="neutral">Не в каталоге</Badge>;
-  return <Badge tone="success">В каталоге</Badge>;
+  const t = useScreenCopy();
+  if (profile.is_hidden) return <Badge tone="warn">{t("Скрыт")}</Badge>;
+  if (profile.search_status === "closed") return <Badge tone="neutral">{t("Не в каталоге")}</Badge>;
+  return <Badge tone="success">{t("В каталоге")}</Badge>;
 }
 
 function FspPromoCard({ verified }: { verified: boolean }) {
+  const t = useScreenCopy();
   return (
     <Card className="border-accent/30 bg-accent/5">
       <BadgeCheck className="size-6 text-accent" aria-hidden />
-      <CardTitle className="mt-3">{verified ? "Навыки подтверждены ФСП" : "Паспорт навыков"}</CardTitle>
+      <CardTitle className="mt-3">{verified ? t("Навыки подтверждены ФСП") : t("Паспорт навыков")}</CardTitle>
       <p className="mt-2 text-sm leading-relaxed text-muted">
         {verified
-          ? "Выпустите паспорт навыков — проверяемую ссылку для работодателей на любой площадке."
-          : "Привяжите аккаунт ФСП — результаты соревнований подтвердят навыки и определят ваши категории."}
+          ? t("Выпустите паспорт навыков — проверяемую ссылку для работодателей на любой площадке.")
+          : t("Привяжите аккаунт ФСП — результаты соревнований подтвердят навыки и определят ваши категории.")}
       </p>
       <Link
         to="/app/fsp"
         className="mt-4 inline-flex h-10 w-full items-center justify-center gap-2 rounded-lg bg-accent text-sm font-medium text-on-accent hover:bg-accent-strong"
       >
         <Link2 className="size-4" aria-hidden />
-        {verified ? "К паспорту навыков" : "Привязать ФСП"}
+        {verified ? t("К паспорту навыков") : t("Привязать ФСП")}
       </Link>
     </Card>
   );

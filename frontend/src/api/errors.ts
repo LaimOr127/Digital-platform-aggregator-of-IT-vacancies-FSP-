@@ -1,5 +1,9 @@
-// Единый формат ошибок API: {"error": {"code", "message", "details"?}}.
+import type { components } from "./schema";
+
+// Единый формат ошибок API: {"error": {"code", "message", "details"?, "quota"?}}.
 type ErrorDetail = { loc: (string | number)[]; msg: string };
+type ErrorContext = { currentProfileVersion?: string; currentBatchVersion?: string; next?: string };
+const decimalVersion = (value: unknown) => typeof value === "string" && /^(0|[1-9]\d{0,18})$/.test(value) ? value : undefined;
 
 export class ApiError extends Error {
   constructor(
@@ -7,6 +11,8 @@ export class ApiError extends Error {
     readonly code: string,
     message: string,
     readonly details: ErrorDetail[] = [],
+    readonly quota?: components["schemas"]["ContactQuotaOut"],
+    readonly context: ErrorContext = {},
   ) {
     super(message);
     this.name = "ApiError";
@@ -16,8 +22,14 @@ export class ApiError extends Error {
 export async function toApiError(res: Response): Promise<ApiError> {
   try {
     const body = await res.json();
-    const { code, message, details } = body.error ?? {};
-    if (typeof code === "string") return new ApiError(res.status, code, message ?? code, details ?? []);
+    const { code, message, details, quota, current_profile_version, current_batch_version, next } = body.error ?? {};
+    if (typeof code === "string") {
+      return new ApiError(res.status, code, message ?? code, details ?? [], quota, {
+        currentProfileVersion: decimalVersion(current_profile_version),
+        currentBatchVersion: decimalVersion(current_batch_version),
+        next: typeof next === "string" ? next : undefined,
+      });
+    }
   } catch {
     // не JSON (например, ошибка прокси) — ниже общий ответ
   }

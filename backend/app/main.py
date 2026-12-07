@@ -17,10 +17,15 @@ from app.core.security import TokenService
 from app.core.signing import PassportSigner
 from app.db.session import get_database
 from app.integrations.fsp import HttpFspClient
+from app.international import InternationalConfig, register_international_operations
+from app.services.profile_import_sources import SourceLimits
 
 
-def create_app(settings: Settings | None = None) -> FastAPI:
+def create_app(
+    settings: Settings | None = None, *, international: InternationalConfig | None = None
+) -> FastAPI:
     settings = settings or get_settings()
+    international = international or InternationalConfig()
     setup_logging(settings.log_level)
 
     @asynccontextmanager
@@ -52,7 +57,14 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.tokens = TokenService(settings)
     app.state.cipher = FieldCipher(settings.secret("field_encryption_key"))
     app.state.signer = PassportSigner(settings.secret("passport_signing_key"))
-    app.state.fsp_client = HttpFspClient(settings) if settings.fsp_enabled else None
+    app.state.fsp_client = (
+        HttpFspClient(settings, transport=international.fsp_transport)
+        if settings.fsp_enabled
+        else None
+    )
+    app.state.international = international
+    app.state.import_source_limits = SourceLimits()
+    register_international_operations(app)
     app.state.ai_transport = None  # тесты подменяют сеть к языковым моделям
     app.state.rate_limiter = (
         PostgresRateLimiter(get_database().engine)

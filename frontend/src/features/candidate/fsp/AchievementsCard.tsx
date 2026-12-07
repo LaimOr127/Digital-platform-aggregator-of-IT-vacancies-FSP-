@@ -1,3 +1,4 @@
+import { useScreenCopy } from "../../../i18n/useScreenCopy";
 import { Award, ChevronDown, Trophy } from "lucide-react";
 import type { Achievement, Category } from "../../../api/types";
 import { levelLabels, outcomeLabel, tierLabels } from "../../../lib/format";
@@ -8,14 +9,15 @@ import { EmptyState } from "../../../ui/EmptyState";
 
 /** Категории, в которые кандидат попал автоматически, с обоснованием. */
 export function CategoriesCard({ categories }: { categories: Category[] }) {
+  const t = useScreenCopy();
   return (
     <Card>
-      <CardTitle>Ваши категории</CardTitle>
+      <CardTitle>{t("Ваши категории")}</CardTitle>
       <p className="mt-1 text-sm text-muted">
-        Работодатель выбирает категорию и видит в ней ваш анонимный профиль. Считаются автоматически по данным ФСП.
+        {t("Работодатель выбирает категорию и видит в ней ваш анонимный профиль. Считаются автоматически по данным ФСП.")}
       </p>
       {categories.length === 0 ? (
-        <p className="mt-5 text-sm text-muted">Категорий пока нет — они появятся после привязки ФСП с результатами.</p>
+        <p className="mt-5 text-sm text-muted">{t("Категорий пока нет — они появятся после привязки ФСП с результатами.")}</p>
       ) : (
         <ul className="mt-5 flex flex-col gap-3">
           {categories.map((c) => (
@@ -29,7 +31,7 @@ export function CategoriesCard({ categories }: { categories: Category[] }) {
                   <ChevronDown className="size-4 shrink-0 text-muted transition-transform group-open:rotate-180" aria-hidden />
                 </summary>
                 <div className="mt-3 border-t border-line pt-3 text-sm text-muted">
-                  <p className="mb-1 text-fg">Почему эта категория:</p>
+                  <p className="mb-1 text-fg">{t("Почему эта категория:")}</p>
                   <ul className="list-disc pl-5">
                     {c.reasons.map((r) => (
                       <li key={r}>{r}</li>
@@ -46,18 +48,19 @@ export function CategoriesCard({ categories }: { categories: Category[] }) {
 }
 
 export function AchievementsCard({ achievements }: { achievements: Achievement[] }) {
+  const t = useScreenCopy();
   if (achievements.length === 0) {
     return (
       <EmptyState
         icon={<Trophy className="size-5" />}
-        title="Результатов пока нет"
-        text="Как только в ФСП появятся ваши результаты соревнований, они подтянутся сюда автоматически."
+        title={t("Результатов пока нет")}
+        text={t("Как только в ФСП появятся ваши результаты соревнований, они подтянутся сюда автоматически.")}
       />
     );
   }
   return (
     <Card>
-      <CardTitle>Результаты соревнований</CardTitle>
+      <CardTitle>{t("Результаты соревнований")}</CardTitle>
       <ol className="mt-5 flex flex-col">
         {achievements.map((a) => (
           <li key={a.external_id} className="flex gap-4 border-b border-line py-4 last:border-0 last:pb-0 first:pt-0">
@@ -70,7 +73,7 @@ export function AchievementsCard({ achievements }: { achievements: Achievement[]
             <div className="min-w-0">
               <p className="font-medium">{a.competition_title}</p>
               <p className="mt-0.5 text-sm text-muted">
-                {a.discipline_title} · {levelLabels[a.level] ?? a.level} уровень · {a.date.slice(0, 4)}
+                {a.discipline_title} · {levelLabels[a.level] ?? a.level}{" " + t("уровень ·") + " "}{a.date.slice(0, 4)}
                 {a.team ? ` · команда «${a.team}»` : ""}
               </p>
             </div>

@@ -1,7 +1,9 @@
+import { useScreenCopy } from "../../../i18n/useScreenCopy";
 import { Building2, Check, Inbox, X } from "lucide-react";
 import { useState } from "react";
 import type { Offer, OfferStatus } from "../../../api/types";
-import { daysLeft, formatDate, labels } from "../../../lib/format";
+import { useFormats } from "../../../i18n/useFormats";
+import { daysLeft } from "../../../lib/format";
 import { offerTone } from "../../../lib/tones";
 import { PageHeader } from "../../../ui/AppShell";
 import { Badge } from "../../../ui/Badge";
@@ -17,13 +19,14 @@ import { Salary } from "../../../ui/Salary";
 
 type Filter = OfferStatus | "all";
 
-const FILTERS: { value: Filter; label: string }[] = [
+const FILTERS = [
   { value: "sent", label: "Новые" },
   { value: "accepted", label: "Принятые" },
   { value: "all", label: "Все" },
-];
+] as const satisfies readonly { value: Filter; label: string }[];
 
 export function OffersInbox() {
+  const t = useScreenCopy();
   const [filter, setFilter] = useState<Filter>("sent");
   const [accepting, setAccepting] = useState<Offer | null>(null);
   const [declining, setDeclining] = useState<Offer | null>(null);
@@ -34,18 +37,18 @@ export function OffersInbox() {
   return (
     <>
       <PageHeader
-        title="Офферы"
-        text="Оффер — итог успешного собеседования: окончательные условия от компании, с которой вы уже на связи."
+        title={t("Офферы")}
+        text={t("Оффер — итог успешного собеседования: окончательные условия от компании, с которой вы уже на связи.")}
       />
       <div className="mb-6">
-        <Segmented label="Фильтр офферов" value={filter} options={FILTERS} onChange={setFilter} />
+        <Segmented label={t("Фильтр офферов")} value={filter} options={FILTERS.map(({ value, label }) => ({ value, label: t(label) }))} onChange={setFilter} />
       </div>
       <CursorListView
         query={inbox}
         empty={{
           icon: <Inbox className="size-5" />,
-          title: filter === "sent" ? "Новых офферов нет" : "Офферов пока нет",
-          text: "Заполните профиль и пройдите тест на грейд, чтобы работодатели могли найти вас в каталоге.",
+          title: filter === "sent" ? t("Новых офферов нет") : t("Офферов пока нет"),
+          text: t("Заполните профиль и пройдите тест на грейд, чтобы работодатели могли найти вас в каталоге."),
         }}
       >
         {(offer) => (
@@ -54,17 +57,16 @@ export function OffersInbox() {
       </CursorListView>
       <ConfirmDialog
         open={accepting !== null}
-        title={`Принять оффер «${accepting?.company_name ?? ""}»?`}
-        confirmLabel="Принять и передать контакты"
+        title={t("Принять оффер «{name}»?", { name: accepting?.company_name ?? "" })}
+        confirmLabel={t("Принять и передать контакты")}
         tone="primary"
         pending={accept.isPending}
         onClose={() => setAccepting(null)}
         onConfirm={() =>
-          accepting && run(accept, accepting.id, "Оффер принят — компания свяжется с вами", () => setAccepting(null))
+          accepting && run(accept, accepting.id, t("Оффер принят — компания свяжется с вами"), () => setAccepting(null))
         }
       >
-        Компания получит ваше имя и контакты из профиля (телефон, Telegram, email) в том виде, в каком они указаны сейчас.
-        Другие компании их не увидят.
+        {t("Компания получит ваше имя и контакты из профиля (телефон, Telegram, email) в том виде, в каком они указаны сейчас. Другие компании их не увидят.")}
       </ConfirmDialog>
       <DeclineDialog key={declining?.id ?? "none"} offer={declining} onClose={() => setDeclining(null)} />
     </>
@@ -72,6 +74,8 @@ export function OffersInbox() {
 }
 
 function OfferCard({ offer, onAccept, onDecline }: { offer: Offer; onAccept: () => void; onDecline: () => void }) {
+  const t = useScreenCopy();
+  const { labels, formatDate } = useFormats();
   const left = offer.status === "sent" ? daysLeft(offer.expires_at) : null;
   const meta = [labels.grade[offer.grade], labels.workFormat[offer.work_format], offer.city].filter(Boolean).join(" · ");
   return (
@@ -90,47 +94,48 @@ function OfferCard({ offer, onAccept, onDecline }: { offer: Offer; onAccept: () 
       <p className="mt-4 text-xl font-semibold tabular"><Salary min={offer.salary_min} max={offer.salary_max} /></p>
       {offer.message && <p className="mt-3 whitespace-pre-line text-sm leading-relaxed">{offer.message}</p>}
       <p className="mt-3 text-xs text-muted">
-        Получен {formatDate(offer.created_at)}
-        {left !== null && ` · ответить нужно в течение ${left} дн.`}
+        {t("Получен") + " "}{formatDate(offer.created_at)}
+        {left !== null && t(" · ответить нужно в течение {days} дн.", { days: left })}
       </p>
       {offer.status === "sent" && (
         <div className="mt-4 flex flex-wrap gap-2 border-t border-line pt-4">
           <Button size="sm" onClick={onAccept}>
             <Check className="size-3.5" aria-hidden />
-            Принять
+            {t("Принять")}
           </Button>
           <Button variant="ghost" size="sm" onClick={onDecline}>
             <X className="size-3.5" aria-hidden />
-            Отклонить
+            {t("Отклонить")}
           </Button>
         </div>
       )}
       {offer.status === "accepted" && (
-        <p className="mt-4 border-t border-line pt-4 text-sm text-accent">Контакты переданы компании — ждите связи.</p>
+        <p className="mt-4 border-t border-line pt-4 text-sm text-accent">{t("Контакты переданы компании — ждите связи.")}</p>
       )}
     </article>
   );
 }
 
 function DeclineDialog({ offer, onClose }: { offer: Offer | null; onClose: () => void }) {
+  const t = useScreenCopy();
   const run = useAction();
   const decline = useDeclineOffer();
   const [reason, setReason] = useState("");
   return (
-    <Dialog open={offer !== null} title="Отклонить оффер?" onClose={onClose} busy={decline.isPending}>
-      <Field label="Причина (необязательно)" hint="Компания увидит её — это помогает делать офферы точнее">
+    <Dialog open={offer !== null} title={t("Отклонить оффер?")} onClose={onClose} busy={decline.isPending}>
+      <Field label={t("Причина (необязательно)")} hint={t("Компания увидит её — это помогает делать офферы точнее")}>
         <Textarea rows={3} value={reason} onChange={(e) => setReason(e.target.value)} maxLength={500} />
       </Field>
       <div className="mt-6 flex justify-end gap-3">
         <Button variant="ghost" onClick={onClose} disabled={decline.isPending}>
-          Отмена
+          {t("Отмена")}
         </Button>
         <Button
           variant="danger"
           loading={decline.isPending}
-          onClick={() => offer && run(decline, { id: offer.id, reason }, "Оффер отклонён", onClose)}
+          onClick={() => offer && run(decline, { id: offer.id, reason }, t("Оффер отклонён"), onClose)}
         >
-          Отклонить
+          {t("Отклонить")}
         </Button>
       </div>
     </Dialog>

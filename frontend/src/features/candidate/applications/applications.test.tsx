@@ -1,10 +1,16 @@
-import { screen, within } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { Route, Routes } from "react-router";
+import { session } from "../../../api/session";
+import type { OnboardingProgress } from "../../../api/types";
 import { bodyOf, json, renderWithApp, serveRoutes } from "../../../test/render";
 import { ApplicationsInbox } from "./ApplicationsInbox";
 import { VacancyBoard } from "./VacancyBoard";
+
+vi.mock("../../../auth/AuthProvider", () => ({
+  useAuth: () => ({ user: { id: "candidate-owner", role: "candidate" } }),
+}));
 
 const company = { name: "ООО Найм", industry: "Финтех", website: null, description: "Платежи" };
 const invitation = {
@@ -48,6 +54,15 @@ const vacancy = {
 const vacancyId = "c6d84952-4025-4829-bb4c-b1a390aab23d";
 const vacancyRoute = `/app/vacancies/${vacancyId}`;
 const vacancyEndpoint = `/candidate/vacancies/${vacancyId}`;
+const answeredResponse = {
+  ...invitation,
+  id: "39b11514-dd41-422e-a3b8-387540471d1a",
+  vacancy_id: vacancyId,
+  direction: "response",
+  status: "accepted",
+  responded_at: "2026-10-06T09:00:00Z",
+  contact_method: "example@example.org",
+};
 
 function renderVacancyLink(path = vacancyRoute) {
   return renderWithApp(
@@ -56,7 +71,10 @@ function renderVacancyLink(path = vacancyRoute) {
   );
 }
 
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  session.clear();
+  vi.unstubAllGlobals();
+});
 
 describe("candidate contact flow", () => {
   it("opens the shared vacancy, shows the description and refreshes the response status", async () => {
@@ -127,6 +145,104 @@ describe("candidate contact flow", () => {
     expect(await screen.findByText("Ваше письмо: Готова к собеседованию")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Отозвать отклик" })).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Пройти тест" })).toHaveAttribute("href", "/app/assessment");
+  });
+
+  it("records only a displayed reply and keeps it visible when recording fails", async () => {
+    session.set(`h.${btoa(JSON.stringify({ sub: "candidate-owner" }))}.s`);
+    let attempts = 0;
+    const endpoint = "/account/onboarding/actions";
+    const fetchMock = serveRoutes({
+      "/candidate/applications": () => json({ items: [answeredResponse], next_cursor: null }),
+      [endpoint]: () => {
+        expect(screen.getByText(/example@example.org/)).toBeVisible();
+        return ++attempts === 1
+          ? json({}, 503)
+          : json({
+              role: "candidate", status: "active", steps: [{ id: "application_answer_opened", completed: true }],
+            } satisfies OnboardingProgress);
+      },
+    });
+    renderWithApp(<ApplicationsInbox direction="response" />);
+    const reply = await screen.findByText("Ответ компании");
+    expect(screen.getByText("Ответ получен")).toBeVisible();
+    expect(screen.getByText(/example@example.org/)).not.toBeVisible();
+    expect(bodyOf(fetchMock, endpoint)).toBeNull();
+
+    const user = userEvent.setup();
+    await user.click(reply);
+    expect(reply).toHaveFocus();
+    expect(screen.getByText(/example@example.org/)).toBeVisible();
+    expect(await screen.findByRole("alert")).toHaveTextContent("Не удалось обновить обучение.");
+    expect(bodyOf(fetchMock, endpoint)).toEqual({ action: "application_answer_opened", source_id: answeredResponse.id });
+    await user.click(screen.getByRole("button", { name: "Повторить" }));
+    await waitFor(() => expect(attempts).toBe(2));
+    expect(reply).toHaveFocus();
+    expect(screen.getByText(/example@example.org/)).toBeVisible();
+
+    await user.click(reply);
+    expect(reply).toHaveFocus();
+    expect(screen.getByText(/example@example.org/)).not.toBeVisible();
+    expect(attempts).toBe(2);
+  });
+
+  it("discloses historical reply contents without recording the onboarding action", async () => {
+    session.set(`h.${btoa(JSON.stringify({ sub: "candidate-owner" }))}.s`);
+    const fetchMock = serveRoutes({
+      "/candidate/applications": () => json({
+        items: [
+          { ...answeredResponse, responded_at: null },
+          {
+            ...answeredResponse,
+            id: "b2",
+            title: "Исторический отказ",
+            status: "declined",
+            responded_at: null,
+            contact_method: null,
+            decline_reason: "Вакансия закрыта",
+          },
+        ],
+        next_cursor: null,
+      }),
+    });
+    renderWithApp(<ApplicationsInbox direction="response" />);
+    const replies = await screen.findAllByText("Ответ компании");
+    const user = userEvent.setup();
+    for (const [index, { content, status }] of [
+      { content: "Как связаться: example@example.org", status: "Принято" },
+      { content: "Причина отказа: Вакансия закрыта", status: "Отклонено" },
+    ].entries()) {
+      const reply = replies[index];
+      const details = reply.closest("details")!;
+      const panel = within(details);
+      expect(panel.getByText(content)).not.toBeVisible();
+      const toggled = new Promise<void>((resolve) => {
+        details.addEventListener("toggle", () => resolve(), { once: true });
+      });
+      await user.click(reply);
+      await toggled;
+      expect(panel.getByText(content)).toBeVisible();
+      expect(panel.getByText(status)).toBeVisible();
+      expect(reply).toHaveFocus();
+    }
+    expect(bodyOf(fetchMock, "/account/onboarding/actions")).toBeNull();
+  });
+
+  it("offers no reply disclosure for pending responses or rows without a date or reply contents", async () => {
+    session.set(`h.${btoa(JSON.stringify({ sub: "candidate-owner" }))}.s`);
+    const fetchMock = serveRoutes({
+      "/candidate/applications": () => json({
+        items: [
+          { ...answeredResponse, title: "Ожидающий отклик", status: "viewed", responded_at: null, contact_method: null },
+          { ...answeredResponse, id: "b2", title: "Пустой ответ", responded_at: null, contact_method: null },
+        ],
+        next_cursor: null,
+      }),
+    });
+    renderWithApp(<ApplicationsInbox direction="response" />);
+    expect(await screen.findByRole("heading", { name: "Ожидающий отклик" })).toBeVisible();
+    expect(screen.getByRole("heading", { name: "Пустой ответ" })).toBeVisible();
+    expect(screen.queryByText("Ответ компании")).not.toBeInTheDocument();
+    expect(bodyOf(fetchMock, "/account/onboarding/actions")).toBeNull();
   });
 
   it("responds to a vacancy with a cover letter", async () => {

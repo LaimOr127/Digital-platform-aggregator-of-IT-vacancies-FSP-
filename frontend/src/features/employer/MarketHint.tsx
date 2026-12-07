@@ -1,9 +1,10 @@
 // Подсказка в форме вакансии: сколько платят на рынке за этот грейд и стек и где ваша вилка.
+import { useScreenCopy } from "../../i18n/useScreenCopy";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { useWatch, type Control } from "react-hook-form";
 import { insightsApi } from "../../api/endpoints";
 import type { Grade } from "../../api/types";
-import { SALARY_NOTE, formatSalaryRange, labels } from "../../lib/format";
+import { useFormats } from "../../i18n/useFormats";
 import { useDebounced } from "../../lib/useDebounced";
 import { Badge } from "../../ui/Badge";
 import { positionLabel, positionOf, positionTone, type Position } from "../insights/position";
@@ -44,6 +45,8 @@ export function midpoint(min: unknown, max: unknown): number | null {
 }
 
 export function MarketHint({ control }: { control: Control<VacancyFormInput> }) {
+  const t = useScreenCopy();
+  const { labels, formatSalaryRange, salaryNote: SALARY_NOTE } = useFormats();
   const [grade, skills, salaryMin, salaryMax] = useWatch({
     control,
     name: ["grade", "skills", "salary_min", "salary_max"],
@@ -54,12 +57,11 @@ export function MarketHint({ control }: { control: Control<VacancyFormInput> }) 
   if (!radar || !grade) return null;
 
   const reference = radar.vacancies ?? radar.offers;
-  const scope = `${labels.grade[radar.grade as Grade]}${radar.skills.length ? " с этим стеком" : ""}`;
+  const scope = `${labels.grade[radar.grade as Grade]}${radar.skills.length ? " " + t("с этим стеком") : ""}`;
   if (!reference) {
     return (
       <p className="rounded-xl border border-dashed border-line p-4 text-sm text-muted sm:col-span-2">
-        По рынку для {scope} пока мало данных — подсказка появится, когда наберётся {radar.min_group} вакансий от
-        трёх компаний.
+        {t("По рынку для") + " "}{scope}{" " + t("пока мало данных — подсказка появится, когда наберётся") + " "}{radar.min_group} {t("вакансий от трёх компаний.")}
       </p>
     );
   }
@@ -67,10 +69,10 @@ export function MarketHint({ control }: { control: Control<VacancyFormInput> }) 
   const middle = midpoint(salaryMin, salaryMax);
   const position = middle ? positionOf(middle, reference) : null;
   return (
-    <section aria-label="Рынок зарплат" className="rounded-xl border border-line bg-surface-2/40 p-4 sm:col-span-2">
+    <section aria-label={t("Рынок зарплат")} className="rounded-xl border border-line bg-surface-2/40 p-4 sm:col-span-2">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="text-sm">
-          Рынок для {scope}: обычно {formatSalaryRange(reference.p25, reference.p75)} {SALARY_NOTE}, медиана{" "}
+          {t("Рынок для") + " "}{scope}{t(": обычно") + " "}{formatSalaryRange(reference.p25, reference.p75)} {SALARY_NOTE}{t(", медиана")}{" "}
           {compactMoney(reference.median)} ₽
         </p>
         {position && <Badge tone={positionTone[position]}>{positionLabel[position]}</Badge>}
@@ -80,7 +82,7 @@ export function MarketHint({ control }: { control: Control<VacancyFormInput> }) 
         <RangeChart
           rows={marketRows(radar, false)}
           marker={middle ? { value: middle, label: `середина вашей вилки: ${compactMoney(middle)} ₽` } : null}
-          caption="Рынок зарплат для вакансии"
+          caption={t("Рынок зарплат для вакансии")}
           minGroup={radar.min_group}
         />
       </div>

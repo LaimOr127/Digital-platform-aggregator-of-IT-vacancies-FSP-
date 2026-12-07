@@ -17,6 +17,7 @@ services:
     # Явный список: сервис получает только свои секреты (пароль владельца БД сюда не попадает)
     environment:
       APP_ENV: ${APP_ENV:-dev}
+      AUTO_RESPONSE_DAILY_LIMIT: ${AUTO_RESPONSE_DAILY_LIMIT:-0}
       LOG_LEVEL: ${LOG_LEVEL:-INFO}
       DB_HOST: db
       DB_NAME: ${DB_NAME:?}

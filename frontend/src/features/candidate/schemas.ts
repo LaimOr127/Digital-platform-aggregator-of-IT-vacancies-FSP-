@@ -15,7 +15,7 @@ import {
 
 export const profileSchema = z
   .object({
-    full_name: z.string().trim().min(2, "Минимум 2 символа").max(120),
+    full_name: z.string().trim().min(2).max(120),
     title: optionalText(120),
     about: optionalText(4000),
     grade: optionalEnum(GRADES),

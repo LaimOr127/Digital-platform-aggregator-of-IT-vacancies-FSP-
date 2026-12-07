@@ -1,7 +1,7 @@
 import type { Profile } from "../../api/types";
 
 /** Что влияет на попадание в категории: пункты чек-листа заполненности профиля. */
-export const CHECKS: { label: string; done: (p: Profile) => boolean }[] = [
+export const CHECKS = [
   { label: "Должность", done: (p) => Boolean(p.title) },
   { label: "Грейд", done: (p) => Boolean(p.grade) },
   { label: "Формат работы", done: (p) => p.work_formats.length > 0 },
@@ -9,7 +9,7 @@ export const CHECKS: { label: string; done: (p: Profile) => boolean }[] = [
   { label: "Минимум 3 навыка", done: (p) => p.skills.length >= 3 },
   { label: "О себе", done: (p) => Boolean(p.about) },
   { label: "Контакт для связи", done: (p) => Boolean(p.contacts.phone || p.contacts.telegram || p.contacts.email) },
-];
+] as const satisfies readonly { label: string; done: (p: Profile) => boolean }[];
 
 export function completeness(p: Profile): { percent: number; missing: string[] } {
   const missing = CHECKS.filter((c) => !c.done(p)).map((c) => c.label);

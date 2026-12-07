@@ -1,10 +1,11 @@
+import { useScreenCopy } from "../../../i18n/useScreenCopy";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { KeyRound, Link2, MailCheck, RefreshCw, Sparkles, Unlink } from "lucide-react";
 import { useState } from "react";
 import { useForm } from "react-hook-form";
 import { Link } from "react-router";
 import type { FspLinkStart, FspStatus } from "../../../api/types";
-import { formatDate } from "../../../lib/format";
+import { useFormats } from "../../../i18n/useFormats";
 import { applyServerErrors } from "../../../lib/forms";
 import { Alert } from "../../../ui/Alert";
 import { Badge } from "../../../ui/Badge";
@@ -21,6 +22,7 @@ const DEMO_IDS = ["FSP-24001", "FSP-24002", "FSP-24003", "FSP-24004", "FSP-24006
 
 /** Привязка аккаунта ФСП: ID -> код на почту владельца -> подтверждение. */
 export function FspLinkCard({ status }: { status: FspStatus }) {
+  const t = useScreenCopy();
   if (status.linked) return <LinkedAccount status={status} />;
   return (
     <Card>
@@ -29,8 +31,8 @@ export function FspLinkCard({ status }: { status: FspStatus }) {
           <Link2 className="size-5" />
         </span>
         <div>
-          <CardTitle>Привязка аккаунта ФСП</CardTitle>
-          <p className="text-sm text-muted">Код подтверждения придёт на почту, указанную в аккаунте ФСП.</p>
+          <CardTitle>{t("Привязка аккаунта ФСП")}</CardTitle>
+          <p className="text-sm text-muted">{t("Код подтверждения придёт на почту, указанную в аккаунте ФСП.")}</p>
         </div>
       </div>
       <LinkSteps status={status} />
@@ -57,6 +59,7 @@ function LinkSteps({ status }: { status: FspStatus }) {
 }
 
 function IdStep({ demo, onStarted }: { demo: boolean; onStarted: (r: FspLinkStart & { athleteId: string }) => void }) {
+  const t = useScreenCopy();
   const start = useStartLink();
   const [formError, setFormError] = useState<string | null>(null);
   const form = useForm<AthleteIdForm>({ resolver: zodResolver(athleteIdSchema), defaultValues: { athlete_id: "" } });
@@ -71,12 +74,12 @@ function IdStep({ demo, onStarted }: { demo: boolean; onStarted: (r: FspLinkStar
   return (
     <form onSubmit={onSubmit} noValidate className="mt-6 flex flex-col gap-4">
       {formError && <Alert>{formError}</Alert>}
-      <Field label="ID спортсмена в ФСП" error={form.formState.errors.athlete_id?.message} hint="Указан в личном кабинете ФСП">
+      <Field label={t("ID спортсмена в ФСП")} error={form.formState.errors.athlete_id?.message} hint={t("Указан в личном кабинете ФСП")}>
         <Input placeholder="FSP-24001" autoComplete="off" className="uppercase" {...form.register("athlete_id")} />
       </Field>
       {demo && (
         <Alert tone="info">
-          Демо-стенд с моком ФСП. Попробуйте ID:{" "}
+          {t("Демо-стенд с моком ФСП. Попробуйте ID:")}{" "}
           {DEMO_IDS.map((id, i) => (
             <span key={id}>
               <button type="button" className="font-medium underline" onClick={() => form.setValue("athlete_id", id)}>
@@ -89,7 +92,7 @@ function IdStep({ demo, onStarted }: { demo: boolean; onStarted: (r: FspLinkStar
       )}
       <Button type="submit" loading={form.formState.isSubmitting} className="self-start">
         <MailCheck className="size-4" aria-hidden />
-        Получить код
+        {t("Получить код")}
       </Button>
     </form>
   );
@@ -98,6 +101,7 @@ function IdStep({ demo, onStarted }: { demo: boolean; onStarted: (r: FspLinkStar
 type CodeStepProps = { athleteId: string; started: FspLinkStart | null; onChangeId: () => void };
 
 function CodeStep({ athleteId, started, onChangeId }: CodeStepProps) {
+  const t = useScreenCopy();
   const notify = useToast();
   const confirm = useConfirmLink();
   const [formError, setFormError] = useState<string | null>(null);
@@ -108,8 +112,8 @@ function CodeStep({ athleteId, started, onChangeId }: CodeStepProps) {
       const status = await confirm.mutateAsync(code);
       notify(
         status?.last_synced_at
-          ? "Аккаунт ФСП привязан — достижения загружены"
-          : "Аккаунт ФСП привязан. ФСП сейчас не отвечает — достижения подгрузятся автоматически",
+          ? t("Аккаунт ФСП привязан — достижения загружены")
+          : t("Аккаунт ФСП привязан. ФСП сейчас не отвечает — достижения подгрузятся автоматически"),
       );
     } catch (err) {
       setFormError(applyServerErrors(err, form.setError, ["code"]));
@@ -118,21 +122,20 @@ function CodeStep({ athleteId, started, onChangeId }: CodeStepProps) {
   return (
     <form onSubmit={onSubmit} noValidate className="mt-6 flex flex-col gap-4">
       <p className="text-sm" role="status">
-        Код для <span className="font-medium">{athleteId}</span> отправлен
-        {started ? ` на ${started.email_masked}` : " на почту аккаунта ФСП"}. Он действует 10 минут.
+        {t("Код для") + " "}<span className="font-medium">{athleteId}</span> {t("отправлен")}
+        {started ? ` на ${started.email_masked}` : " " + t("на почту аккаунта ФСП")}{t(". Он действует 10 минут.")}
       </p>
       {started?.demo_code && (
         <Alert tone="info">
-          Демо-стенд: код показан здесь вместо письма —{" "}
-          <span className="font-mono font-semibold">{started.demo_code}</span>. В рабочей системе код приходит только по
-          каналу ФСП, на почту аккаунта.{" "}
+          {t("Демо-стенд: код показан здесь вместо письма —")}{" "}
+          <span className="font-mono font-semibold">{started.demo_code}</span>{t(". В рабочей системе код приходит только по каналу ФСП, на почту аккаунта.")}{" "}
           <button type="button" className="font-medium underline" onClick={() => form.setValue("code", started.demo_code ?? "")}>
-            Подставить
+            {t("Подставить")}
           </button>
         </Alert>
       )}
       {formError && <Alert>{formError}</Alert>}
-      <Field label="Код из письма" error={form.formState.errors.code?.message}>
+      <Field label={t("Код из письма")} error={form.formState.errors.code?.message}>
         {/* фокус сразу на поле кода: шаг ввода ID (и кнопка в фокусе) исчезает */}
         <Input
           autoFocus
@@ -146,10 +149,10 @@ function CodeStep({ athleteId, started, onChangeId }: CodeStepProps) {
       <div className="flex flex-wrap gap-3">
         <Button type="submit" loading={confirm.isPending}>
           <KeyRound className="size-4" aria-hidden />
-          Подтвердить
+          {t("Подтвердить")}
         </Button>
         <Button variant="ghost" onClick={onChangeId}>
-          Другой ID или новый код
+          {t("Другой ID или новый код")}
         </Button>
       </div>
     </form>
@@ -157,6 +160,8 @@ function CodeStep({ athleteId, started, onChangeId }: CodeStepProps) {
 }
 
 function LinkedAccount({ status }: { status: FspStatus }) {
+  const t = useScreenCopy();
+  const { formatDate } = useFormats();
   const run = useAction();
   const sync = useSyncFsp();
   const unlink = useUnlinkFsp();
@@ -166,43 +171,42 @@ function LinkedAccount({ status }: { status: FspStatus }) {
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div>
           <div className="flex flex-wrap items-center gap-2">
-            <CardTitle>Аккаунт ФСП {status.athlete_id}</CardTitle>
-            <Badge tone="success">Привязан</Badge>
+            <CardTitle>{t("Аккаунт ФСП") + " "}{status.athlete_id}</CardTitle>
+            <Badge tone="success">{t("Привязан")}</Badge>
           </div>
           <dl className="mt-3 grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm">
-            <dt className="text-muted">Разряд</dt>
-            <dd>{status.rank ?? "нет"}</dd>
-            <dt className="text-muted">Регион</dt>
-            <dd>{status.region ?? "не указан"}</dd>
-            <dt className="text-muted">Обновлено</dt>
+            <dt className="text-muted">{t("Разряд")}</dt>
+            <dd>{status.rank ?? t("нет")}</dd>
+            <dt className="text-muted">{t("Регион")}</dt>
+            <dd>{status.region ?? t("не указан")}</dd>
+            <dt className="text-muted">{t("Обновлено")}</dt>
             <dd>{status.last_synced_at ? formatDate(status.last_synced_at) : "—"}</dd>
           </dl>
           <Link to="/app?import=fsp" className={buttonClasses("primary", "sm", "mt-4")}>
             <Sparkles className="size-3.5" aria-hidden />
-            Заполнить профиль из анкеты ФСП
+            {t("Заполнить профиль из анкеты ФСП")}
           </Link>
         </div>
         <div className="flex gap-2">
-          <Button variant="secondary" size="sm" onClick={() => run(sync, undefined, "Данные ФСП обновлены")} loading={sync.isPending}>
+          <Button variant="secondary" size="sm" onClick={() => run(sync, undefined, t("Данные ФСП обновлены"))} loading={sync.isPending}>
             <RefreshCw className="size-3.5" aria-hidden />
-            Обновить
+            {t("Обновить")}
           </Button>
           <Button variant="ghost" size="sm" onClick={() => setConfirming(true)}>
             <Unlink className="size-3.5" aria-hidden />
-            Отвязать
+            {t("Отвязать")}
           </Button>
         </div>
       </div>
       <ConfirmDialog
         open={confirming}
-        title="Отвязать аккаунт ФСП?"
-        confirmLabel="Отвязать"
+        title={t("Отвязать аккаунт ФСП?")}
+        confirmLabel={t("Отвязать")}
         pending={unlink.isPending}
         onClose={() => setConfirming(false)}
-        onConfirm={() => run(unlink, undefined, "Аккаунт ФСП отвязан", () => setConfirming(false))}
+        onConfirm={() => run(unlink, undefined, t("Аккаунт ФСП отвязан"), () => setConfirming(false))}
       >
-        Достижения и категории удалятся из профиля, уровень подтверждения станет «Заявлено кандидатом», а действующий
-        паспорт навыков будет отозван — он больше не подтверждён данными ФСП.
+        {t("Достижения и категории удалятся из профиля, уровень подтверждения станет «Заявлено кандидатом», а действующий паспорт навыков будет отозван — он больше не подтверждён данными ФСП.")}
       </ConfirmDialog>
     </Card>
   );

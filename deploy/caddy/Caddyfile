@@ -27,7 +27,12 @@
 	}
 
 	handle /api/* {
-		reverse_proxy api:8000
+		reverse_proxy api:8000 {
+			transport http {
+				# Uvicorn закрывает соединения после 5 секунд простоя.
+				keepalive 2s
+			}
+		}
 	}
 	handle {
 		reverse_proxy web:8080

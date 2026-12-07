@@ -1,11 +1,12 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ReactElement } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { MemoryRouter } from "react-router";
 import { session } from "../../api/session";
 import { AuthProvider } from "../../auth/AuthProvider";
+import { LocaleProvider } from "../../i18n/LocaleProvider";
 import AuthPage from "./AuthPage";
 import ForgotPasswordPage from "./ForgotPasswordPage";
 import ResetPasswordPage from "./ResetPasswordPage";
@@ -44,7 +45,46 @@ beforeEach(() => {
   session.clear();
   localStorage.clear();
 });
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+});
+
+describe("initial anonymous language", () => {
+  beforeEach(() => {
+    vi.spyOn(navigator, "languages", "get").mockReturnValue(["ru-RU"]);
+    localStorage.setItem("itmatch.locale", "en");
+  });
+
+  it.each([
+    ["candidate", "Full name", "Email"],
+    ["employer", "Company name", "Work email"],
+  ])("sends the English guest choice when registering a %s", async (role, nameLabel, emailLabel) => {
+    const path = `/auth/register/${role}`;
+    serve({ [path]: accepted });
+    renderAt(<LocaleProvider><AuthPage mode="register" /></LocaleProvider>, "", `/register?role=${role}`);
+    fireEvent.change(await screen.findByLabelText(nameLabel), { target: { value: "Example Name" } });
+    fireEvent.change(screen.getByLabelText(emailLabel), { target: { value: "name@example.org" } });
+    fireEvent.change(screen.getByLabelText("Password"), { target: { value: "Str0ng-pass-42" } });
+    await userEvent.click(screen.getByRole("checkbox"));
+    await userEvent.click(screen.getByRole("button", { name: "Create account" }));
+    expect(await screen.findByText("Check your email")).toBeInTheDocument();
+    expect(fetchMock.mock.calls[0]).toEqual([
+      `/api/v1${path}`, expect.objectContaining({ headers: expect.objectContaining({ "Accept-Language": "en" }) }),
+    ]);
+  });
+
+  it("sends the English guest choice on the first password login", async () => {
+    serve({ "/auth/login": () => error("unauthorized", "Invalid credentials", 401) });
+    renderAt(<LocaleProvider><AuthPage mode="login" /></LocaleProvider>);
+    fireEvent.change(await screen.findByLabelText("Email"), { target: { value: "name@example.org" } });
+    fireEvent.change(screen.getByLabelText("Password"), { target: { value: "Str0ng-pass-42" } });
+    await userEvent.click(screen.getByRole("button", { name: "Sign in" }));
+    await waitFor(() => expect(fetchMock).toHaveBeenNthCalledWith(
+      1, "/api/v1/auth/login", expect.objectContaining({ headers: expect.objectContaining({ "Accept-Language": "en" }) }),
+    ));
+  });
+});
 
 describe("registration", () => {
   it("recovers the shared vacancy from the email in a new browser", async () => {

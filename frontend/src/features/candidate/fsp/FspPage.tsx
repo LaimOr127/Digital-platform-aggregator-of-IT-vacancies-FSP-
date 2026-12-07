@@ -1,3 +1,4 @@
+import { useScreenCopy } from "../../../i18n/useScreenCopy";
 import { errorMessage } from "../../../api/errors";
 import { Alert } from "../../../ui/Alert";
 import { PageHeader } from "../../../ui/AppShell";
@@ -8,6 +9,7 @@ import { useFspStatus, usePassport } from "./hooks";
 import { PassportCard } from "./PassportCard";
 
 export function FspPage() {
+  const t = useScreenCopy();
   const status = useFspStatus();
   const passport = usePassport();
   const error = status.error ?? passport.error;
@@ -15,8 +17,8 @@ export function FspPage() {
   return (
     <>
       <PageHeader
-        title="ФСП и паспорт навыков"
-        text="Результаты соревнований Федерации спортивного программирования подтверждают навыки и определяют категории, в которых вас находят работодатели."
+        title={t("ФСП и паспорт навыков")}
+        text={t("Результаты соревнований Федерации спортивного программирования подтверждают навыки и определяют категории, в которых вас находят работодатели.")}
       />
       {error && <Alert>{errorMessage(error)}</Alert>}
       {!error && (!status.data || passport.data === undefined) && <LoadingBlock />}

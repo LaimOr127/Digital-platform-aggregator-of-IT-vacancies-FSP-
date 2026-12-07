@@ -1,11 +1,12 @@
 // Прохождение теста: все задания на одной странице, таймер, отправка до истечения времени.
 // Правильные ответы в браузер не приходят: проверка — только на сервере.
+import { useScreenCopy } from "../../../i18n/useScreenCopy";
 import { Clock, Send } from "lucide-react";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import type { Attempt, AttemptResult, Question } from "../../../api/types";
 import { errorMessage } from "../../../api/errors";
 import { useContentGuard, useFocusGuard } from "../../../lib/contentGuard";
-import { labels } from "../../../lib/format";
+import { useFormats } from "../../../i18n/useFormats";
 import { Badge } from "../../../ui/Badge";
 import { Button } from "../../../ui/Button";
 import { Card } from "../../../ui/Card";
@@ -19,6 +20,8 @@ import { useReportViolation, useSubmitAttempt } from "./hooks";
 type Props = { attempt: Attempt; onFinished: (result: AttemptResult) => void };
 
 export function TestRunner({ attempt, onFinished }: Props) {
+  const t = useScreenCopy();
+  const { labels } = useFormats();
   const [answers, setAnswers] = useState<(string | null)[]>(() => attempt.questions.map(() => null));
   const [confirming, setConfirming] = useState(false);
   const submit = useSubmitAttempt();
@@ -67,16 +70,15 @@ export function TestRunner({ attempt, onFinished }: Props) {
   return (
     <div ref={guard} className="no-print flex select-none flex-col gap-5">
       <p className="rounded-xl border border-warn/40 bg-warn/10 px-4 py-3 text-sm">
-        Копирование заданий отключено, на заданиях — ваш идентификатор. Задания скрываются, пока окно
-        неактивно; число уходов со вкладки видно в результате. PrintScreen — тест не засчитывается.
+        {t("Копирование заданий отключено, на заданиях — ваш идентификатор. Задания скрываются, пока окно неактивно; число уходов со вкладки видно в результате. PrintScreen — тест не засчитывается.")}
       </p>
       <div className="sticky top-28 z-20 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-line bg-surface/95 px-5 py-3 backdrop-blur">
         <div>
           <p className="font-semibold">
-            Тест: {labels.specialization[attempt.specialization]} · {labels.grade[attempt.grade]}
+            {t("Тест:") + " "}{labels.specialization[attempt.specialization]} · {labels.grade[attempt.grade]}
           </p>
           <p className="text-sm text-muted tabular">
-            Отвечено {answered} из {total}
+            {t("Отвечено") + " "}{answered}{" " + t("из") + " "}{total}
           </p>
         </div>
         <Badge tone={seconds < 120 ? "warn" : "neutral"}>
@@ -91,7 +93,7 @@ export function TestRunner({ attempt, onFinished }: Props) {
         {focus.hidden && (
           <div className="absolute inset-0 z-20 flex items-start justify-center rounded-2xl bg-bg/95 p-10 text-center">
             <p className="max-w-md text-sm">
-              Задания скрыты, пока окно теста неактивно. Вернитесь на вкладку — время теста идёт.
+              {t("Задания скрыты, пока окно теста неактивно. Вернитесь на вкладку — время теста идёт.")}
             </p>
           </div>
         )}
@@ -106,33 +108,34 @@ export function TestRunner({ attempt, onFinished }: Props) {
       <div className="flex justify-end">
         <Button size="lg" loading={submit.isPending} onClick={() => (answered < total ? setConfirming(true) : void send())}>
           <Send className="size-4" aria-hidden />
-          Завершить тест
+          {t("Завершить тест")}
         </Button>
       </div>
       <ConfirmDialog
         open={confirming}
-        title="Завершить тест?"
-        confirmLabel="Завершить"
+        title={t("Завершить тест?")}
+        confirmLabel={t("Завершить")}
         tone="primary"
         pending={submit.isPending}
         onConfirm={() => void send()}
         onClose={() => setConfirming(false)}
       >
-        Без ответа осталось заданий: {total - answered}. Они будут засчитаны как неверные.
+        {t("Без ответа осталось заданий:") + " "}{total - answered}{t(". Они будут засчитаны как неверные.")}
       </ConfirmDialog>
     </div>
   );
 }
 
 function QuestionCard({ question: q, value, onChange }: { question: Question; value: string | null; onChange: (v: string) => void }) {
+  const t = useScreenCopy();
   const titleId = useId();
   return (
     <Card>
       <fieldset aria-labelledby={titleId}>
         <p className="text-xs text-muted">
-          Задание {q.index + 1} · {q.topic}
+          {t("Задание") + " "}{q.index + 1} · {q.topic}
         </p>
-        <legend className="sr-only">Задание {q.index + 1}</legend>
+        <legend className="sr-only">{t("Задание") + " "}{q.index + 1}</legend>
         <p id={titleId} className="mt-1 font-medium leading-relaxed">
           {q.prompt}
         </p>
@@ -164,7 +167,7 @@ function QuestionCard({ question: q, value, onChange }: { question: Question; va
           <Input
             aria-label={`Ответ на задание ${q.index + 1}`}
             inputMode="numeric"
-            placeholder="Число"
+            placeholder={t("Число")}
             className="mt-4 max-w-48 tabular"
             value={value ?? ""}
             onChange={(e) => onChange(e.target.value.slice(0, 32))}

@@ -1,7 +1,8 @@
+import { useScreenCopy } from "../../../i18n/useScreenCopy";
 import { Copy, ExternalLink, FileBadge, RotateCw, ShieldOff } from "lucide-react";
 import { useState } from "react";
 import type { Passport, PassportPayload, VerificationTier } from "../../../api/types";
-import { formatDate, labels } from "../../../lib/format";
+import { useFormats } from "../../../i18n/useFormats";
 import { Alert } from "../../../ui/Alert";
 import { Button, buttonClasses } from "../../../ui/Button";
 import { Card, CardTitle } from "../../../ui/Card";
@@ -18,11 +19,13 @@ type Props = { passport: Passport | null; tier: VerificationTier };
 
 /** Паспорт навыков: проверяемая ссылка для работодателей на любой площадке. */
 export function PassportCard({ passport, tier }: Props) {
+  const t = useScreenCopy();
+  const { labels } = useFormats();
   const run = useAction();
   const issue = useIssuePassport();
   const [showName, setShowName] = useState(false);
   const issueNow = () =>
-    run(issue, showName, passport ? "Паспорт перевыпущен, старая ссылка отозвана" : "Паспорт навыков выпущен");
+    run(issue, showName, passport ? t("Паспорт перевыпущен, старая ссылка отозвана") : t("Паспорт навыков выпущен"));
 
   return (
     <Card className="border-accent/30">
@@ -31,8 +34,8 @@ export function PassportCard({ passport, tier }: Props) {
           <FileBadge className="size-5" />
         </span>
         <div>
-          <CardTitle>Паспорт навыков</CardTitle>
-          <p className="text-sm text-muted">Ссылка с электронной подписью — подлинность проверит любой работодатель.</p>
+          <CardTitle>{t("Паспорт навыков")}</CardTitle>
+          <p className="text-sm text-muted">{t("Ссылка с электронной подписью — подлинность проверит любой работодатель.")}</p>
         </div>
       </div>
 
@@ -40,29 +43,28 @@ export function PassportCard({ passport, tier }: Props) {
         <ActivePassport passport={passport} />
       ) : (
         <p className="mt-5 text-sm leading-relaxed text-muted">
-          В паспорт попадут должность, грейд, навыки, результаты ФСП и категории. Изменить выпущенный паспорт нельзя — только
-          перевыпустить: так работодатель уверен, что видит подписанные данные.
+          {t("В паспорт попадут должность, грейд, навыки, результаты ФСП и категории. Изменить выпущенный паспорт нельзя — только перевыпустить: так работодатель уверен, что видит подписанные данные.")}
         </p>
       )}
 
       {tier !== "verified_fsp" && (
         <div className="mt-5">
           <Alert tone="warn">
-            Профиль не подтверждён ФСП — паспорт будет с отметкой «{labels.tier[tier]}». Привяжите аккаунт ФСП выше.
+            {t("Профиль не подтверждён ФСП — паспорт будет с отметкой «")}{labels.tier[tier]}{t("». Привяжите аккаунт ФСП выше.")}
           </Alert>
         </div>
       )}
 
       <div className="mt-5 flex flex-col gap-4 border-t border-line pt-5">
         <Switch
-          label="Показывать имя и ID ФСП"
-          description="Имя берётся из ФСП (подтверждённое). Анонимный паспорт обобщает достижения, чтобы вас нельзя было найти по протоколам"
+          label={t("Показывать имя и ID ФСП")}
+          description={t("Имя берётся из ФСП (подтверждённое). Анонимный паспорт обобщает достижения, чтобы вас нельзя было найти по протоколам")}
           checked={showName}
           onChange={(e) => setShowName(e.target.checked)}
         />
         <Button onClick={issueNow} loading={issue.isPending} className="self-start">
           {passport ? <RotateCw className="size-4" aria-hidden /> : <FileBadge className="size-4" aria-hidden />}
-          {passport ? "Перевыпустить" : "Выпустить паспорт"}
+          {passport ? t("Перевыпустить") : t("Выпустить паспорт")}
         </Button>
       </div>
     </Card>
@@ -70,6 +72,8 @@ export function PassportCard({ passport, tier }: Props) {
 }
 
 function ActivePassport({ passport }: { passport: Passport }) {
+  const t = useScreenCopy();
+  const { formatDate } = useFormats();
   const notify = useToast();
   const run = useAction();
   const revoke = useRevokePassport();
@@ -80,21 +84,21 @@ function ActivePassport({ passport }: { passport: Passport }) {
   const copy = async () => {
     try {
       await navigator.clipboard.writeText(url);
-      notify("Ссылка скопирована");
+      notify(t("Ссылка скопирована"));
     } catch {
-      notify("Не удалось скопировать — выделите ссылку вручную", "error");
+      notify(t("Не удалось скопировать — выделите ссылку вручную"), "error");
     }
   };
 
   return (
     <div className="mt-5 flex flex-col gap-5 sm:flex-row">
-      <QrCode value={url} size={140} label="QR-код ссылки на паспорт навыков" />
+      <QrCode value={url} size={140} label={t("QR-код ссылки на паспорт навыков")} />
       <div className="flex min-w-0 flex-1 flex-col gap-3">
         <p className="text-sm text-muted">
-          Выпущен {formatDate(passport.issued_at)} · {payload.holder.name ? `с именем «${payload.holder.name}»` : "анонимный"}
+          {t("Выпущен") + " "}{formatDate(passport.issued_at)} · {payload.holder.name ? `с именем «${payload.holder.name}»` : t("анонимный")}
         </p>
         <label className="sr-only" htmlFor="passport-url">
-          Ссылка на паспорт
+          {t("Ссылка на паспорт")}
         </label>
         <input
           id="passport-url"
@@ -106,7 +110,7 @@ function ActivePassport({ passport }: { passport: Passport }) {
         <div className="flex flex-wrap gap-2">
           <Button variant="secondary" size="sm" onClick={copy}>
             <Copy className="size-3.5" aria-hidden />
-            Скопировать
+            {t("Скопировать")}
           </Button>
           <a
             href={url}
@@ -115,24 +119,23 @@ function ActivePassport({ passport }: { passport: Passport }) {
             className={buttonClasses("secondary", "sm")}
           >
             <ExternalLink className="size-3.5" aria-hidden />
-            Открыть
+            {t("Открыть")}
           </a>
           <Button variant="ghost" size="sm" onClick={() => setConfirming(true)}>
             <ShieldOff className="size-3.5" aria-hidden />
-            Отозвать
+            {t("Отозвать")}
           </Button>
         </div>
       </div>
       <ConfirmDialog
         open={confirming}
-        title="Отозвать паспорт?"
-        confirmLabel="Отозвать"
+        title={t("Отозвать паспорт?")}
+        confirmLabel={t("Отозвать")}
         pending={revoke.isPending}
         onClose={() => setConfirming(false)}
-        onConfirm={() => run(revoke, undefined, "Паспорт отозван", () => setConfirming(false))}
+        onConfirm={() => run(revoke, undefined, t("Паспорт отозван"), () => setConfirming(false))}
       >
-        По ссылке и QR-коду работодатели увидят только то, что паспорт отозван, — без ваших данных. Новый паспорт можно
-        выпустить в любой момент.
+        {t("По ссылке и QR-коду работодатели увидят только то, что паспорт отозван, — без ваших данных. Новый паспорт можно выпустить в любой момент.")}
       </ConfirmDialog>
     </div>
   );

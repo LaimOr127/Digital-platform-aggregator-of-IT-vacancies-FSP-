@@ -13,7 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.crypto import FieldCipher
 from app.core.errors import ConflictError, InvalidStateError, NotFoundError
 from app.core.timeutil import as_aware
-from app.models import Application, EmployerCompany, Vacancy
+from app.models import Application, CandidateProfile, EmployerCompany, Vacancy
 from app.models.enums import (
     ApplicationDirection,
     ApplicationStatus,
@@ -38,6 +38,64 @@ from app.services.applications.common import (
     notify,
     snapshot_contacts,
 )
+
+
+class OpenApplicationPairError(ConflictError):
+    def __init__(self) -> None:
+        super().__init__(
+            "с этой компанией уже есть открытый отклик или приглашение — дождитесь ответа"
+        )
+
+
+async def write_candidate_response(
+    session: AsyncSession,
+    cipher: FieldCipher,
+    *,
+    profile: CandidateProfile,
+    vacancy: Vacancy,
+    company: EmployerCompany,
+    message: str,
+    now: datetime,
+) -> Application:
+    """Записать отклик из проверенной вакансии и заблокированного профиля."""
+    application = Application(
+        id=uuid.uuid4(),
+        direction=ApplicationDirection.RESPONSE,
+        company_id=company.id,
+        profile_id=profile.id,
+        vacancy_id=vacancy.id,
+        created_by=profile.user_id,
+        is_itmatch_native=True,
+        company_name=company.name,
+        title=vacancy.title,
+        description=vacancy.description,
+        grade=vacancy.grade,
+        work_format=vacancy.work_format,
+        city=vacancy.city,
+        salary_min=vacancy.salary_min,
+        salary_max=vacancy.salary_max,
+        message=message.strip(),
+        expires_at=now + APPLICATION_TTL,
+    )
+    snapshot_contacts(cipher, profile, application)
+    try:
+        async with session.begin_nested():
+            await expire_pair(session, company.id, profile.id, now)
+            await CandidateApplicationRepository(session, profile.id).add(application)
+    except IntegrityError as exc:
+        # asyncpg reports the index on the chained driver error, SQLite lists its columns.
+        original = exc.orig
+        constraint = getattr(getattr(original, "__cause__", None), "constraint_name", None)
+        sqlite_pair = "UNIQUE constraint failed: applications.company_id, applications.profile_id"
+        if constraint == "uq_applications_open_pair" or sqlite_pair in str(original):
+            raise OpenApplicationPairError() from exc
+        raise
+    profile.last_activity_at = now
+    await AuditRepository(session).record(
+        "application.responded", profile.user_id, "application", application.id
+    )
+    notify(session, cipher, "response_received", application, True)
+    return application
 
 
 class CandidateApplicationService:
@@ -97,40 +155,19 @@ class CandidateApplicationService:
         """Самостоятельный отклик на опубликованную вакансию: контакты уходят компании сразу."""
         profile = await self.profiles.own_or_404(for_update=True)
         vacancy, company = await self._published(vacancy_id)
-        now = datetime.now(UTC)
-        await expire_pair(self.session, company.id, profile.id, now)
-        application = Application(
-            id=uuid.uuid4(),
-            direction=ApplicationDirection.RESPONSE,
-            company_id=company.id,
-            profile_id=profile.id,
-            vacancy_id=vacancy.id,
-            created_by=self.principal.user_id,
-            company_name=company.name,
-            title=vacancy.title,
-            description=vacancy.description,
-            grade=vacancy.grade,
-            work_format=vacancy.work_format,
-            city=vacancy.city,
-            salary_min=vacancy.salary_min,
-            salary_max=vacancy.salary_max,
-            message=data.message.strip(),
-            expires_at=now + APPLICATION_TTL,
-        )
-        snapshot_contacts(self.cipher, profile, application)
-        repo = CandidateApplicationRepository(self.session, profile.id)
         try:
-            await repo.add(application)
-        except IntegrityError as exc:
+            application = await write_candidate_response(
+                self.session,
+                self.cipher,
+                profile=profile,
+                vacancy=vacancy,
+                company=company,
+                message=data.message,
+                now=datetime.now(UTC),
+            )
+        except OpenApplicationPairError:
             await self.session.rollback()
-            raise ConflictError(
-                "с этой компанией уже есть открытый отклик или приглашение — дождитесь ответа"
-            ) from exc
-        profile.last_activity_at = now
-        await self.audit.record(
-            "application.responded", self.principal.user_id, "application", application.id
-        )
-        notify(self.session, self.cipher, "response_received", application, True)
+            raise
         await self.session.commit()
         return (await self._outs([application]))[0]
 

@@ -1,4 +1,5 @@
 // HTTP-клиент API: токен из памяти, единый формат ошибок, автоматический refresh при 401.
+import { requestLocale } from "../i18n/locale";
 import { ApiError, toApiError } from "./errors";
 import { session } from "./session";
 
@@ -6,11 +7,29 @@ const BASE = "/api/v1";
 type Method = "GET" | "POST" | "PATCH" | "PUT" | "DELETE";
 type QueryValue = string | number | boolean | null | undefined;
 type Query = Record<string, QueryValue | readonly string[]>;
-type Options = { body?: unknown; query?: Query; headers?: Record<string, string> };
+type Options = {
+  body?: unknown;
+  query?: Query;
+  headers?: Record<string, string>;
+  cache?: RequestCache;
+  expectedSubject?: string;
+  expectedStatus?: number;
+  auth?: "once" | "anonymous";
+  signal?: AbortSignal;
+};
 
 function readCookie(name: string): string | null {
   const match = document.cookie.split("; ").find((part) => part.startsWith(`${name}=`));
   return match ? decodeURIComponent(match.slice(name.length + 1)) : null;
+}
+
+function buildHeaders(extra?: Record<string, string>): Record<string, string> {
+  const headers = { ...extra };
+  for (const key of Object.keys(headers)) {
+    if (key.toLowerCase() === "accept-language") delete headers[key];
+  }
+  headers["Accept-Language"] = requestLocale();
+  return headers;
 }
 
 function buildUrl(path: string, query?: Query): string {
@@ -26,16 +45,18 @@ function buildUrl(path: string, query?: Query): string {
   return `${BASE}${path}${qs ? `?${qs}` : ""}`;
 }
 
-function send(method: Method, url: string, body: unknown, token: string | null, extra: Record<string, string> = {}) {
-  const headers: Record<string, string> = { ...extra };
+function send(method: Method, url: string, token: string | null, { body, headers: extra, cache, signal }: Options) {
+  const headers = buildHeaders(extra);
   // FormData (загрузка файла): заголовок с границей частей браузер выставит сам
   const isForm = body instanceof FormData;
   if (body !== undefined && !isForm) headers["Content-Type"] = "application/json";
   if (token) headers.Authorization = `Bearer ${token}`;
   return fetch(url, {
     method,
+    ...(cache ? { cache } : {}),
     headers,
     credentials: "same-origin",
+    signal,
     body: body === undefined ? undefined : isForm ? body : JSON.stringify(body),
   });
 }
@@ -67,7 +88,7 @@ async function doRefresh(): Promise<RefreshResult> {
     const res = await fetch(`${BASE}/auth/refresh`, {
       method: "POST",
       credentials: "same-origin",
-      headers: { "X-CSRF-Token": csrf },
+      headers: buildHeaders({ "X-CSRF-Token": csrf }),
     });
     if (res.status === 401 || res.status === 403) return "invalid";
     if (!res.ok) return "transient";
@@ -82,20 +103,31 @@ const transientError = () => new ApiError(503, "session_refresh_failed", "Нет
 
 export async function api<T = unknown>(method: Method, path: string, options: Options = {}): Promise<T> {
   const url = buildUrl(path, options.query);
-  const token = session.get();
-  let res = await send(method, url, options.body, token, options.headers);
-  if (res.status === 401 && token) {
+  const readToken = () => {
+    const value = options.auth === "anonymous" ? null : session.get();
+    if (options.expectedSubject !== undefined && tokenSubject(value) !== options.expectedSubject) {
+      throw new ApiError(401, "session_changed", "Сессия пользователя изменилась");
+    }
+    return value;
+  };
+  const token = readToken();
+  let res = await send(method, url, token, options);
+  if (res.status === 401 && token && options.auth !== "once") {
     // токен уже обновил параллельный запрос — повторяем с ним, без лишней ротации
-    const current = session.get();
+    const current = readToken();
     const outcome = current && current !== token ? "ok" : await refreshSession();
     if (outcome === "transient") throw transientError();
     if (outcome === "invalid") {
+      readToken();
       session.clear();
     } else {
-      res = await send(method, url, options.body, session.get(), options.headers);
+      res = await send(method, url, readToken(), options);
     }
   }
   if (!res.ok) throw await toApiError(res);
+  if (options.expectedStatus !== undefined && res.status !== options.expectedStatus) {
+    throw new ApiError(res.status, "unexpected_status", "Сервер не подтвердил результат");
+  }
   if (res.status === 204) return undefined as T;
   return (await res.json()) as T;
 }
@@ -108,7 +140,7 @@ export async function logoutRequest(): Promise<void> {
   const res = await fetch(`${BASE}/auth/logout`, {
     method: "POST",
     credentials: "same-origin",
-    headers: { "X-CSRF-Token": csrf },
+    headers: buildHeaders({ "X-CSRF-Token": csrf }),
   });
   if (!res.ok) throw await toApiError(res);
 }

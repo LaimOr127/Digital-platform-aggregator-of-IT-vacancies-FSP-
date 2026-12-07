@@ -1,3 +1,4 @@
+import { useScreenCopy } from "../../../i18n/useScreenCopy";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { FileText, Link2, Sparkles } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
@@ -20,6 +21,7 @@ type Props = {
 
 /** Автозаполнение: из анкеты ФСП или из файла резюме (алгоритм, по согласию — ИИ). */
 export function ImportCard({ fspLinked, autoFsp = false, onDraft }: Props) {
+  const t = useScreenCopy();
   const fileId = useId();
   const input = useRef<HTMLInputElement>(null);
   const [useAi, setUseAi] = useState(false);
@@ -42,7 +44,7 @@ export function ImportCard({ fspLinked, autoFsp = false, onDraft }: Props) {
     setError(null);
     if (input.current) input.current.value = ""; // тот же файл можно выбрать повторно
     if (!file) return;
-    if (file.size > maxMb * 1024 * 1024) return setError(`Файл больше ${maxMb} МБ`);
+    if (file.size > maxMb * 1024 * 1024) return setError(t("Файл больше {limit} МБ", { limit: maxMb }));
     resume.mutate(file);
   };
 
@@ -50,12 +52,12 @@ export function ImportCard({ fspLinked, autoFsp = false, onDraft }: Props) {
     <Card className="border-accent/30 bg-accent/5">
       <div className="flex items-center gap-2">
         <Sparkles className="size-5 text-accent" aria-hidden />
-        <CardTitle>Заполнить автоматически</CardTitle>
+        <CardTitle>{t("Заполнить автоматически")}</CardTitle>
       </div>
       <p className="mt-1 text-sm text-muted">
         {fspEnabled
-          ? "Подставим данные из анкеты ФСП или из вашего резюме. Вы проверите их перед сохранением."
-          : "Заполним профиль из резюме. Вы проверите данные перед сохранением."}
+          ? t("Подставим данные из анкеты ФСП или из вашего резюме. Вы проверите их перед сохранением.")
+          : t("Заполним профиль из резюме. Вы проверите данные перед сохранением.")}
       </p>
       {error && (
         <div className="mt-4">
@@ -73,11 +75,11 @@ export function ImportCard({ fspLinked, autoFsp = false, onDraft }: Props) {
           disabled={!fspLinked}
         >
           <Link2 className="size-4" aria-hidden />
-          Из анкеты ФСП
+          {t("Из анкеты ФСП")}
         </Button>}
         <Button variant="secondary" onClick={() => input.current?.click()} loading={resume.isPending}>
           <FileText className="size-4" aria-hidden />
-          Из резюме (PDF, DOCX)
+          {t("Из резюме (PDF, DOCX)")}
         </Button>
         <input
           ref={input}
@@ -85,18 +87,18 @@ export function ImportCard({ fspLinked, autoFsp = false, onDraft }: Props) {
           type="file"
           accept={ACCEPT}
           className="sr-only"
-          aria-label="Файл резюме"
+          aria-label={t("Файл резюме")}
           onChange={(e) => pickFile(e.target.files?.[0])}
         />
       </div>
-      {fspEnabled && !fspLinked && <p className="mt-3 text-xs text-muted">Анкета ФСП доступна после привязки аккаунта.</p>}
+      {fspEnabled && !fspLinked && <p className="mt-3 text-xs text-muted">{t("Анкета ФСП доступна после привязки аккаунта.")}</p>}
       {capabilities.data?.ai_available && (
         <label className="mt-4 flex items-start gap-2 text-sm">
           <input type="checkbox" className="mt-0.5 accent-accent" checked={useAi} onChange={(e) => setUseAi(e.target.checked)} />
           <span>
-            Разобрать резюме с помощью ИИ ({capabilities.data.ai_provider})
+            {t("Разобрать резюме с помощью ИИ (")}{capabilities.data.ai_provider})
             <span className="block text-xs text-muted">
-              Текст резюме без контактов будет передан этой модели. Без согласия работает наш алгоритм.
+              {t("Текст резюме без контактов будет передан этой модели. Без согласия работает наш алгоритм.")}
             </span>
           </span>
         </label>

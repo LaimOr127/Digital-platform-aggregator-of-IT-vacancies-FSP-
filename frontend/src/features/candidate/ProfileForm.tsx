@@ -1,10 +1,12 @@
+import { useScreenCopy } from "../../i18n/useScreenCopy";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { Save } from "lucide-react";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { Controller, useForm } from "react-hook-form";
 import { useDictionaries } from "../../api/queries";
 import type { Profile, ProfileDraft, Skill } from "../../api/types";
-import { labels, options } from "../../lib/format";
+import { useFormats } from "../../i18n/useFormats";
+import { options } from "../../lib/format";
 import { applyServerErrors } from "../../lib/forms";
 import { Button } from "../../ui/Button";
 import { Card, CardTitle } from "../../ui/Card";
@@ -18,6 +20,7 @@ import { useUpdateProfile } from "./hooks";
 import type { DraftLists, FieldChange } from "./import/draft";
 import { DraftDialog } from "./import/DraftDialog";
 import { ImportCard } from "./import/ImportCard";
+import type { AppliedProfile } from "./import/ImportWorkspace";
 import { formToUpdate, profileSchema, profileToForm, type ProfileFormInput, type ProfileFormOutput } from "./schemas";
 
 const FIELDS = [
@@ -25,9 +28,6 @@ const FIELDS = [
   "salary_max", "skills", "custom_skills", "is_hidden", "search_status", "phone", "telegram", "contact_email",
   "experience_years", "roles", "soft_skills", "specialization",
 ];
-const FORMAT_OPTIONS = options(labels.workFormat);
-const EDUCATION_OPTIONS = options(labels.education);
-const SEARCH_OPTIONS = options(labels.searchStatus);
 const ALIASES = { "contacts.phone": "phone", "contacts.telegram": "telegram", "contacts.email": "contact_email" };
 /** сколько держится «Все изменения сохранены» после сохранения */
 const SAVED_NOTICE_MS = 3000;
@@ -37,14 +37,16 @@ function Section({ title, text, children }: { title: string; text?: string; chil
     <Card>
       <CardTitle>{title}</CardTitle>
       {text && <p className="mt-1 text-sm text-muted">{text}</p>}
-      <div className="mt-5 grid gap-5 sm:grid-cols-2">{children}</div>
+      <div className="mt-5 grid grid-cols-1 gap-5 sm:grid-cols-2">{children}</div>
     </Card>
   );
 }
 
-type Props = { profile: Profile; skills: Skill[]; fspLinked: boolean; autoFsp?: boolean };
+type Props = { profile: Profile; skills: Skill[]; fspLinked: boolean; autoFsp?: boolean; applied?: AppliedProfile };
 
-export function ProfileForm({ profile, skills, fspLinked, autoFsp }: Props) {
+export function ProfileForm({ profile, skills, fspLinked, autoFsp, applied }: Props) {
+  const { labels } = useFormats();
+  const t = useScreenCopy();
   const notify = useToast();
   const [draft, setDraft] = useState<ProfileDraft | null>(null);
   const skillNames = useMemo(() => new Map(skills.map((s) => [s.slug, s.name])), [skills]);
@@ -58,6 +60,16 @@ export function ProfileForm({ profile, skills, fspLinked, autoFsp }: Props) {
   });
   const { register, control, formState } = form;
   const { errors, isDirty } = formState;
+  const fullNameError = errors.full_name?.type === "too_small" ? t("Минимум 2 символа") : errors.full_name?.message;
+  const { getFieldState, resetField } = form;
+  useEffect(() => {
+    if (!applied) return;
+    const saved = profileToForm(applied.profile);
+    for (const field of applied.fields) {
+      const name = field in ALIASES ? ALIASES[field as keyof typeof ALIASES] as keyof ProfileFormInput : field as keyof ProfileFormInput;
+      if (getFieldState(name).isDirty) resetField(name, { defaultValue: saved[name] });
+    }
+  }, [applied, getFieldState, resetField]);
   // панель сохранения видна, пока есть правки, и ещё несколько секунд после сохранения
   const [justSaved, setJustSaved] = useState(false);
   useEffect(() => {
@@ -85,7 +97,7 @@ export function ProfileForm({ profile, skills, fspLinked, autoFsp }: Props) {
       if (added[name].length) form.setValue(name, [...form.getValues(name), ...added[name]], options);
     }
     setDraft(null);
-    notify("Данные перенесены в форму — проверьте и сохраните профиль");
+    notify(t("Данные перенесены в форму — проверьте и сохраните профиль"));
   };
 
   return (
@@ -102,88 +114,88 @@ export function ProfileForm({ profile, skills, fspLinked, autoFsp }: Props) {
         />
       )}
       <Card>
-        <CardTitle>Статус поиска</CardTitle>
+        <CardTitle>{t("Статус поиска")}</CardTitle>
         <p className="mt-1 text-sm text-muted">
-          Работодатели видят его в каталоге. «Не ищу» убирает профиль из каталога — новые офферы не придут.
+          {t("Работодатели видят его в каталоге. «Не ищу» убирает профиль из каталога — новые офферы не придут.")}
         </p>
         <div className="mt-4 overflow-x-auto">
           <Controller
             control={control}
             name="search_status"
             render={({ field }) => (
-              <Segmented label="Статус поиска" value={field.value} options={SEARCH_OPTIONS} onChange={field.onChange} />
+              <Segmented label={t("Статус поиска")} value={field.value} options={options(labels.searchStatus)} onChange={field.onChange} />
             )}
           />
         </div>
       </Card>
-      <Section title="Основное" text="По этим данным вы попадаете в категории, которые видят работодатели.">
-        <Field label="Имя и фамилия" error={errors.full_name?.message} hint="Компания увидит его, только когда вы примете её приглашение или откликнетесь">
+      <Section title={t("Основное")} text={t("По этим данным вы попадаете в категории, которые видят работодатели.")}>
+        <Field label={t("Имя и фамилия")} error={fullNameError} hint={t("Компания увидит его, только когда вы примете её приглашение или откликнетесь")}>
           <Input autoComplete="name" {...register("full_name")} />
         </Field>
-        <Field label="Должность" error={errors.title?.message}>
-          <Input placeholder="Backend-разработчик" {...register("title")} />
+        <Field label={t("Должность")} error={errors.title?.message}>
+          <Input placeholder={t("Backend-разработчик")} {...register("title")} />
         </Field>
-        <Field label="Грейд" error={errors.grade?.message}>
-          <Select placeholder="Не выбран" options={options(labels.grade)} {...register("grade")} />
+        <Field label={t("Грейд")} error={errors.grade?.message}>
+          <Select placeholder={t("Не выбран")} options={options(labels.grade)} {...register("grade")} />
         </Field>
         <Field
-          label="Специализация"
+          label={t("Специализация")}
           error={errors.specialization?.message}
           hint={
             profile.confirmed_grade
-              ? "Подтверждена тестом — сменить можно через опрос"
-              : "Заявленная: подсказка для опроса, категорию подтверждает тест"
+              ? t("Подтверждена тестом — сменить можно через опрос")
+              : t("Заявленная: подсказка для опроса, категорию подтверждает тест")
           }
         >
           <Select
-            placeholder="Не выбрана"
+            placeholder={t("Не выбрана")}
             options={options(labels.specialization)}
             disabled={Boolean(profile.confirmed_grade)}
             {...register("specialization")}
           />
         </Field>
-        <Field label="Образование" error={errors.education?.message}>
-          <Select placeholder="Не указано" options={EDUCATION_OPTIONS} {...register("education")} />
+        <Field label={t("Образование")} error={errors.education?.message}>
+          <Select placeholder={t("Не указано")} options={options(labels.education)} {...register("education")} />
         </Field>
-        <FieldGroup label="Формат работы" hint="Можно выбрать несколько" error={errors.work_formats?.message}>
+        <FieldGroup label={t("Формат работы")} hint={t("Можно выбрать несколько")} error={errors.work_formats?.message}>
           <Controller
             control={control}
             name="work_formats"
-            render={({ field }) => <ChipGroup options={FORMAT_OPTIONS} value={field.value} onChange={field.onChange} />}
+            render={({ field }) => <ChipGroup options={options(labels.workFormat)} value={field.value} onChange={field.onChange} />}
           />
         </FieldGroup>
         <Controller
           control={control}
           name="city"
           render={({ field }) => (
-            <Field label="Город" error={errors.city?.message}>
+            <Field label={t("Город")} error={errors.city?.message}>
               <CitySelect value={field.value} onChange={field.onChange} onBlur={field.onBlur} name={field.name} />
             </Field>
           )}
         />
         <div className="flex items-end sm:col-span-2">
           <Switch
-            label="Готов к переезду"
-            description="Работодатели из других городов увидят вас в фильтре по своему городу"
+            label={t("Готов к переезду")}
+            description={t("Работодатели из других городов увидят вас в фильтре по своему городу")}
             {...register("relocation")}
           />
         </div>
       </Section>
 
-      <Section title="Опыт, роли и софт-скиллы" text="Заполняются из резюме автоматически — проверьте и поправьте.">
-        <Field label="Опыт в профессии, лет" hint="Можно с десятыми: 3 года 5 месяцев — 3,4" error={errors.experience_years?.message}>
+      <Section title={t("Опыт, роли и софт-скиллы")} text={t("Заполняются из резюме автоматически — проверьте и поправьте.")}>
+        <Field label={t("Опыт в профессии, лет")} hint={t("Можно с десятыми: 3 года 5 месяцев — 3,4")} error={errors.experience_years?.message}>
           <Input type="number" inputMode="decimal" min={0} max={50} step={0.1} {...register("experience_years")} />
         </Field>
         {dictionaries && (
           <>
-            <FieldGroup label="Роли" hint="До 5" error={errors.roles?.message} className="sm:col-span-2">
+            <FieldGroup label={t("Роли")} hint={t("До 5")} error={errors.roles?.message} className="sm:col-span-2">
               <Controller
                 control={control}
                 name="roles"
                 render={({ field }) => <ChipGroup options={dictionaries.roles} value={field.value} onChange={field.onChange} max={5} />}
               />
             </FieldGroup>
-            <FieldGroup label="Софт-скиллы" hint="До 10: выберите или впишите своё" error={errors.soft_skills?.message} className="sm:col-span-2">
+            <FieldGroup label={t("Софт-скиллы")} hint={t("До 10: выберите или впишите своё")} error={errors.soft_skills?.message} className="sm:col-span-2">
               <Controller
                 control={control}
                 name="soft_skills"
@@ -196,19 +208,19 @@ export function ProfileForm({ profile, skills, fspLinked, autoFsp }: Props) {
         )}
       </Section>
 
-      <Section title="Ожидания по зарплате" text="Рубли в месяц до вычета налогов. Компании предлагают оффер с вилкой.">
-        <Field label="От, ₽" error={errors.salary_min?.message}>
+      <Section title={t("Ожидания по зарплате")} text={t("Рубли в месяц до вычета налогов. Компании предлагают оффер с вилкой.")}>
+        <Field label={t("От, ₽")} error={errors.salary_min?.message}>
           <MoneyInput {...register("salary_min")} />
         </Field>
-        <Field label="До, ₽" error={errors.salary_max?.message}>
+        <Field label={t("До, ₽")} error={errors.salary_max?.message}>
           <MoneyInput {...register("salary_max")} />
         </Field>
       </Section>
 
       <Card>
         <FieldGroup
-          label="Навыки"
-          hint="Из справочника — так работодатели находят вас по стеку. Нет нужного — добавьте свой."
+          label={t("Навыки")}
+          hint={t("Из справочника — так работодатели находят вас по стеку. Нет нужного — добавьте свой.")}
           error={errors.skills?.message ?? errors.custom_skills?.message}
         >
           <Controller
@@ -234,33 +246,33 @@ export function ProfileForm({ profile, skills, fspLinked, autoFsp }: Props) {
         </FieldGroup>
       </Card>
 
-      <Section title="О себе">
+      <Section title={t("О себе")}>
         <Field
-          label="Опыт и проекты"
+          label={t("Опыт и проекты")}
           error={errors.about?.message}
-          hint="Работодатели видят этот текст в анонимной карточке — не указывайте здесь имя и контакты"
+          hint={t("Работодатели видят этот текст в анонимной карточке — не указывайте здесь имя и контакты")}
           className="sm:col-span-2"
         >
-          <Textarea rows={5} placeholder="Чем занимались, какие задачи решали, чем гордитесь" {...register("about")} />
+          <Textarea rows={5} placeholder={t("Чем занимались, какие задачи решали, чем гордитесь")} {...register("about")} />
         </Field>
       </Section>
 
-      <Section title="Контакты" text="Компания получит их, только когда вы примете её приглашение или откликнетесь сами.">
+      <Section title={t("Контакты")} text={t("Компания получит их, только когда вы примете её приглашение или откликнетесь сами.")}>
         <Field label="Telegram" error={errors.telegram?.message}>
           <Input placeholder="@username" {...register("telegram")} />
         </Field>
-        <Field label="Телефон" error={errors.phone?.message}>
+        <Field label={t("Телефон")} error={errors.phone?.message}>
           <Input type="tel" autoComplete="tel" {...register("phone")} />
         </Field>
-        <Field label="Email для связи" error={errors.contact_email?.message}>
+        <Field label={t("Email для связи")} error={errors.contact_email?.message}>
           <Input type="email" {...register("contact_email")} />
         </Field>
       </Section>
 
       <Card>
         <Switch
-          label="Скрыть профиль от работодателей"
-          description="Вы пропадёте из каталога, новые офферы приходить не будут"
+          label={t("Скрыть профиль от работодателей")}
+          description={t("Вы пропадёте из каталога, новые офферы приходить не будут")}
           {...register("is_hidden")}
         />
       </Card>
@@ -269,12 +281,12 @@ export function ProfileForm({ profile, skills, fspLinked, autoFsp }: Props) {
         <div className="fixed inset-x-0 bottom-0 z-20 border-t border-line bg-bg/90 backdrop-blur">
           <div className="mx-auto flex max-w-6xl items-center justify-end gap-3 px-4 py-3 sm:px-6">
             <span className="text-sm text-muted" aria-live="polite">
-              {isDirty ? "Есть несохранённые изменения" : "Все изменения сохранены"}
+              {isDirty ? t("Есть несохранённые изменения") : t("Все изменения сохранены")}
             </span>
             {isDirty && (
               <Button type="submit" loading={update.isPending}>
                 <Save className="size-4" aria-hidden />
-                Сохранить
+                {t("Сохранить")}
               </Button>
             )}
           </div>

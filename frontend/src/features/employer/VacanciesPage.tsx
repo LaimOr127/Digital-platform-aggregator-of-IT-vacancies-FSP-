@@ -1,3 +1,4 @@
+import { useScreenCopy } from "../../i18n/useScreenCopy";
 import { Briefcase, Plus } from "lucide-react";
 import { useState } from "react";
 import { errorMessage } from "../../api/errors";
@@ -17,17 +18,18 @@ import { VacancyForm } from "./VacancyForm";
 
 type Filter = VacancyStatus | "all";
 
-const FILTERS: { value: Filter; label: string }[] = [
+const FILTERS = [
   { value: "all", label: "Все" },
   { value: "draft", label: "Черновики" },
   { value: "active", label: "Опубликованы" },
   { value: "closed", label: "Закрыты" },
   { value: "blocked", label: "Заблокированы" },
-];
+] as const satisfies readonly { value: Filter; label: string }[];
 
 type Editing = { vacancy: Vacancy | null } | null;
 
 export function VacanciesPage() {
+  const t = useScreenCopy();
   const company = useCompany();
   const skills = useSkills();
   const [filter, setFilter] = useState<Filter>("all");
@@ -41,17 +43,17 @@ export function VacanciesPage() {
     <>
       {loadError && (
         <div className="mb-6">
-          <Alert>Не удалось загрузить данные компании: {errorMessage(loadError)}</Alert>
+          <Alert>{t("Не удалось загрузить данные компании:") + " "}{errorMessage(loadError)}</Alert>
         </div>
       )}
-      <PageHeader title="Вакансии" text="Вакансия живёт 14 дней после публикации — затем продлите её или закройте.">
+      <PageHeader title={t("Вакансии")} text={t("Вакансия живёт 14 дней после публикации — затем продлите её или закройте.")}>
         <Button onClick={() => setEditing({ vacancy: null })} disabled={blocked || !skills.data || !company.data}>
           <Plus className="size-4" aria-hidden />
-          Новая вакансия
+          {t("Новая вакансия")}
         </Button>
       </PageHeader>
       <div className="mb-6">
-        <Segmented label="Статус вакансий" value={filter} options={FILTERS} onChange={setFilter} />
+        <Segmented label={t("Статус вакансий")} value={filter} options={FILTERS.map(({ value, label }) => ({ value, label: t(label) }))} onChange={setFilter} />
       </div>
       <VacancyList
         status={filter === "all" ? undefined : filter}
@@ -64,7 +66,7 @@ export function VacanciesPage() {
 
       <Dialog
         open={editing !== null}
-        title={editing?.vacancy ? "Редактирование вакансии" : "Новая вакансия"}
+        title={editing?.vacancy ? t("Редактирование вакансии") : t("Новая вакансия")}
         onClose={() => setEditing(null)}
         wide
       >
@@ -88,6 +90,7 @@ type ListProps = {
 };
 
 function VacancyList({ status, canPublish, onCreate, ...actions }: ListProps) {
+  const t = useScreenCopy();
   const query = useVacancies(status);
   // ponytail: порядок — среди загруженных страниц; при сотнях вакансий сортировать на сервере
   const items = [...query.items].sort((a, b) => vacancyRank(a) - vacancyRank(b));
@@ -96,9 +99,9 @@ function VacancyList({ status, canPublish, onCreate, ...actions }: ListProps) {
       query={{ ...query, items }}
       empty={{
         icon: <Briefcase className="size-5" />,
-        title: status ? "Здесь пока пусто" : "Вакансий пока нет",
-        text: "Создайте черновик: название, грейд, стек и обязательная зарплатная вилка.",
-        action: onCreate && <Button onClick={onCreate}>Создать вакансию</Button>,
+        title: status ? t("Здесь пока пусто") : t("Вакансий пока нет"),
+        text: t("Создайте черновик: название, грейд, стек и обязательная зарплатная вилка."),
+        action: onCreate && <Button onClick={onCreate}>{t("Создать вакансию")}</Button>,
       }}
     >
       {(v) => <VacancyCard key={v.id} vacancy={v} canPublish={canPublish} {...actions} />}
@@ -107,23 +110,24 @@ function VacancyList({ status, canPublish, onCreate, ...actions }: ListProps) {
 }
 
 function DeleteDialog({ vacancy, onClose }: { vacancy: Vacancy | null; onClose: () => void }) {
+  const t = useScreenCopy();
   const run = useAction();
   const remove = useDeleteVacancy();
   return (
-    <Dialog open={vacancy !== null} title="Удалить вакансию?" onClose={onClose} busy={remove.isPending}>
+    <Dialog open={vacancy !== null} title={t("Удалить вакансию?")} onClose={onClose} busy={remove.isPending}>
       <p className="text-sm text-muted">
-        «{vacancy?.title}» будет удалена без возможности восстановления. Если вакансия просто неактуальна — лучше закройте её.
+        {t("«{title}» будет удалена без возможности восстановления. Если вакансия просто неактуальна — лучше закройте её.", { title: vacancy?.title ?? "" })}
       </p>
       <div className="mt-6 flex justify-end gap-3">
         <Button variant="ghost" onClick={onClose} disabled={remove.isPending}>
-          Отмена
+          {t("Отмена")}
         </Button>
         <Button
           variant="danger"
-          onClick={() => vacancy && run(remove, vacancy.id, "Вакансия удалена", onClose)}
+          onClick={() => vacancy && run(remove, vacancy.id, t("Вакансия удалена"), onClose)}
           loading={remove.isPending}
         >
-          Удалить
+          {t("Удалить")}
         </Button>
       </div>
     </Dialog>

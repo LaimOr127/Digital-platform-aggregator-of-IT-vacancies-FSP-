@@ -77,6 +77,8 @@ class EmployerService:
         vacancy = Vacancy(
             company_id=self.company_id,
             created_by=self.principal.user_id,
+            first_publication_pending=True,
+            is_itmatch_native=True,
             **data.model_dump(exclude={"skills", "work_format", "work_formats"}),
             work_format=formats[0],
             work_formats=[format.value for format in formats],
@@ -104,8 +106,11 @@ class EmployerService:
 
     async def publish_vacancy(self, vacancy_id: uuid.UUID) -> Vacancy:
         """Публикация (и продление ещё на 14 дней) — только для одобренной компании."""
-        vacancy = await self._writable(vacancy_id)
+        vacancy = await self._writable(vacancy_id, for_update=True)
         policy.ensure(self.principal, Action.VACANCY_PUBLISH, vacancy)
+        if vacancy.first_publication_pending and vacancy.published_by is None:
+            vacancy.published_by = self.principal.user_id
+        vacancy.first_publication_pending = False
         vacancy.status = VacancyStatus.ACTIVE
         vacancy.expires_at = datetime.now(UTC) + VACANCY_TTL
         await self.session.commit()
@@ -122,8 +127,12 @@ class EmployerService:
         await self.vacancies.delete(vacancy)
         await self.session.commit()
 
-    async def _writable(self, vacancy_id: uuid.UUID) -> Vacancy:
-        vacancy = await self.vacancies.get(vacancy_id)
+    async def _writable(self, vacancy_id: uuid.UUID, *, for_update: bool = False) -> Vacancy:
+        vacancy = (
+            await self.vacancies.lock_or_404(vacancy_id)
+            if for_update
+            else await self.vacancies.get(vacancy_id)
+        )
         if vacancy is None:
             raise NotFoundError("vacancy not found")
         policy.ensure(self.principal, Action.VACANCY_WRITE, vacancy)

@@ -1,4 +1,5 @@
 // Выбор навыков из справочника: выбранные — чипы, поиск — по названию.
+import { useScreenCopy } from "../i18n/useScreenCopy";
 import { Plus, X } from "lucide-react";
 import { useId, useMemo, useState } from "react";
 import type { Skill } from "../api/types";
@@ -17,6 +18,7 @@ type Props = {
 const SUGGESTIONS = 12;
 
 export function SkillPicker({ skills, value, onChange, max, custom, onCustomChange, maxCustom = 20 }: Props) {
+  const t = useScreenCopy();
   const [query, setQuery] = useState("");
   const searchId = useId();
   const bySlug = useMemo(() => new Map(skills.map((s) => [s.slug, s])), [skills]);
@@ -49,8 +51,8 @@ export function SkillPicker({ skills, value, onChange, max, custom, onCustomChan
 
   return (
     <div className="flex flex-col gap-3">
-      <ul aria-label="Выбранные навыки" className="flex min-h-9 flex-wrap gap-2">
-        {value.length === 0 && own.length === 0 && <li className="text-sm text-muted">Навыки не выбраны</li>}
+      <ul aria-label={t("Выбранные навыки")} className="flex min-h-9 flex-wrap gap-2">
+        {value.length === 0 && own.length === 0 && <li className="text-sm text-muted">{t("Навыки не выбраны")}</li>}
         {value.map((slug) => (
           <li key={slug}>
             <button
@@ -71,7 +73,7 @@ export function SkillPicker({ skills, value, onChange, max, custom, onCustomChan
               onClick={() => onCustomChange?.(own.filter((n) => n !== name))}
               className="inline-flex items-center gap-1.5 rounded-full border border-dashed border-accent/40 py-1 pl-3 pr-2 text-sm text-fg hover:bg-accent/10"
               aria-label={`Убрать свой навык ${name}`}
-              title="Свой навык — нет в справочнике"
+              title={t("Свой навык — нет в справочнике")}
             >
               {name}
               <X className="size-3.5" aria-hidden />
@@ -80,7 +82,7 @@ export function SkillPicker({ skills, value, onChange, max, custom, onCustomChan
         ))}
       </ul>
       <label htmlFor={searchId} className="sr-only">
-        Найти навык
+        {t("Найти навык")}
       </label>
       <input
         id={searchId}
@@ -93,7 +95,7 @@ export function SkillPicker({ skills, value, onChange, max, custom, onCustomChan
           if (query.trim() && available[0]) add(available[0].slug);
           else addOwn();
         }}
-        placeholder={onCustomChange ? "Найти навык или добавить свой: Python, Camunda…" : "Найти навык: Python, Kubernetes, алгоритмы…"}
+        placeholder={onCustomChange ? t("Найти навык или добавить свой: Python, Camunda…") : t("Найти навык: Python, Kubernetes, алгоритмы…")}
         className="h-10 w-full rounded-lg border border-line bg-surface-2 px-3 text-sm placeholder:text-muted/70 focus:border-accent focus:outline-none"
       />
       <div className="flex flex-wrap gap-2">
@@ -116,10 +118,10 @@ export function SkillPicker({ skills, value, onChange, max, custom, onCustomChan
             className="inline-flex items-center gap-1 rounded-full border border-dashed border-accent/50 px-3 py-1 text-sm text-fg hover:bg-accent/10"
           >
             <Plus className="size-3.5" aria-hidden />
-            Добавить «{text}» как свой навык
+            {t("Добавить «")}{text}{t("» как свой навык")}
           </button>
         )}
-        {available.length === 0 && query && !canAddOwn && <span className="text-sm text-muted">Ничего не найдено</span>}
+        {available.length === 0 && query && !canAddOwn && <span className="text-sm text-muted">{t("Ничего не найдено")}</span>}
       </div>
     </div>
   );

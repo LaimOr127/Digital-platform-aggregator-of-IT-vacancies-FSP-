@@ -3,6 +3,7 @@ import uuid
 
 from sqlalchemy import (
     JSON,
+    BigInteger,
     Boolean,
     Column,
     DateTime,
@@ -45,6 +46,8 @@ class CandidateProfile(IdMixin, TimestampMixin, Base):
         ForeignKey("users.id", ondelete="CASCADE"), unique=True
     )
     anon_id: Mapped[uuid.UUID] = mapped_column(unique=True, default=uuid.uuid4)
+    version: Mapped[int] = mapped_column(BigInteger, default=1, server_default="1")
+    import_provenance: Mapped[dict] = mapped_column(JSON, default=dict, server_default="{}")
     full_name_enc: Mapped[str | None] = mapped_column(Text, default=None)
     contacts_enc: Mapped[str | None] = mapped_column(Text, default=None)
 
