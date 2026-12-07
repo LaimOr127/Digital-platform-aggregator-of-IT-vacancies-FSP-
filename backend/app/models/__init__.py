@@ -14,6 +14,13 @@ from app.models.interview import Interview
 from app.models.notify import EmailToken, OutboxMessage
 from app.models.offer import ContactReveal, Offer
 from app.models.passport import Passport
+from app.models.recruiter_contacts import (
+    ContactQuotaWindow,
+    ContactRecipient,
+    ContactTimezoneChange,
+    RecruiterContactChannel,
+    RecruiterContactOpening,
+)
 from app.models.task import EmployerTask, TaskAnswer
 from app.models.user import RefreshToken, SectionView, User
 from app.models.vacancy import Vacancy, VacancyComplaint, vacancy_skills
@@ -29,7 +36,10 @@ __all__ = [
     "CandidateProfile",
     "Category",
     "CompanyMember",
+    "ContactQuotaWindow",
+    "ContactRecipient",
     "ContactReveal",
+    "ContactTimezoneChange",
     "EmailToken",
     "EmployerCompany",
     "EmployerTask",
@@ -40,6 +50,8 @@ __all__ = [
     "Offer",
     "OutboxMessage",
     "Passport",
+    "RecruiterContactChannel",
+    "RecruiterContactOpening",
     "RefreshToken",
     "SectionView",
     "Skill",
