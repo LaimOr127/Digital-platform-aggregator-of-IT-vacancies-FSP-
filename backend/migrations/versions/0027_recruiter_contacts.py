@@ -10,7 +10,7 @@ from alembic import op
 from migrations.rls import ROLE, UID, enable, is_postgres, policy
 
 revision = "0027"
-down_revision = "0026"
+down_revision = "0026a"
 branch_labels = None
 depends_on = None
 
