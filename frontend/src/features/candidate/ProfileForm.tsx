@@ -60,6 +60,7 @@ export function ProfileForm({ profile, skills, fspLinked, autoFsp, applied }: Pr
   });
   const { register, control, formState } = form;
   const { errors, isDirty } = formState;
+  const fullNameError = errors.full_name?.type === "too_small" ? t("Минимум 2 символа") : errors.full_name?.message;
   const { getFieldState, resetField } = form;
   useEffect(() => {
     if (!applied) return;
@@ -128,7 +129,7 @@ export function ProfileForm({ profile, skills, fspLinked, autoFsp, applied }: Pr
         </div>
       </Card>
       <Section title={t("Основное")} text={t("По этим данным вы попадаете в категории, которые видят работодатели.")}>
-        <Field label={t("Имя и фамилия")} error={errors.full_name?.message} hint={t("Компания увидит его, только когда вы примете её приглашение или откликнетесь")}>
+        <Field label={t("Имя и фамилия")} error={fullNameError} hint={t("Компания увидит его, только когда вы примете её приглашение или откликнетесь")}>
           <Input autoComplete="name" {...register("full_name")} />
         </Field>
         <Field label={t("Должность")} error={errors.title?.message}>

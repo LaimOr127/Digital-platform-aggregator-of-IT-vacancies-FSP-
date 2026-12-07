@@ -17,7 +17,7 @@ export function InterviewDetails({ interview }: { interview: Interview }) {
           <dt className="sr-only">{t("Время")}</dt>
           <dd>
             {interview.scheduled_at
-              ? `${formatDateTime(interview.scheduled_at)} · ${interview.duration_minutes} мин`
+              ? `${formatDateTime(interview.scheduled_at)} · ${interview.duration_minutes} ${t("мин")}`
               : t("Варианты: {times}", { times: interview.slots.map(formatDateTime).join("; ") })}
           </dd>
         </div>

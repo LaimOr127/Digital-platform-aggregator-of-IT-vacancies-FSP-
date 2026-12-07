@@ -1,9 +1,12 @@
 import { screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { LocaleProvider } from "../../../i18n/LocaleProvider";
 import { bodyOf, json, renderWithApp, serveRoutes } from "../../../test/render";
 import { ApplicationsPage } from "./ApplicationsPage";
 import { InvitationDialog } from "./InvitationDialog";
+
+vi.mock("../../../auth/AuthProvider", () => ({ useAuth: () => ({ user: null }) }));
 
 const response = {
   id: "r1",
@@ -46,9 +49,33 @@ const vacancy = {
 const company = { id: "c1", name: "ООО", inn: null, website: null, status: "approved", created_at: "", contact_telegram: "@hr" };
 const card = { anon_id: "abcdef12-0000-0000-0000-000000000000", category: null };
 
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  vi.unstubAllGlobals();
+  localStorage.removeItem("itmatch.locale");
+  document.documentElement.lang = "ru";
+});
 
 describe("employer contact flow", () => {
+  it.each([
+    ["ru", "Отклики", "Кандидат #ABCDEF", "Показать контакты"],
+    ["en", "Applications", "Candidate #ABCDEF", "Show contact details"],
+  ])("localizes the anonymous candidate label in %s and preserves candidate content", async (locale, filter, label, reveal) => {
+    localStorage.setItem("itmatch.locale", locale);
+    serveRoutes({
+      "/employer/applications": () => json({ items: [{ ...response, candidate: card }], next_cursor: null }),
+      "/employer/vacancies": () => json({ items: [], next_cursor: null }),
+      "/employer/applications/r1/contacts": () => json({ full_name: "Анна", telegram: "@anna" }),
+    });
+    renderWithApp(<LocaleProvider><ApplicationsPage /></LocaleProvider>);
+    await userEvent.click(screen.getByRole("radio", { name: filter }));
+    expect(await screen.findByText(label)).toBeVisible();
+    expect(screen.getByText(/Хочу к вам/)).toBeVisible();
+    expect(screen.queryByText("Анна")).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: reveal }));
+    expect(await screen.findByText("Анна")).toBeVisible();
+    expect(screen.getByText("@anna")).toBeVisible();
+  });
+
   it("answers a response with a contact and reveals candidate contacts", async () => {
     const fetchMock = serveRoutes({
       "/employer/applications": () => json({ items: [response], next_cursor: null }),

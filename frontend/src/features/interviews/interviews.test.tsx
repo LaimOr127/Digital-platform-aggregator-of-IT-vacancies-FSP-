@@ -2,10 +2,14 @@ import { screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { EmployerInterview } from "../../api/types";
+import { LanguageSelect } from "../../i18n/LanguageSelect";
+import { LocaleProvider } from "../../i18n/LocaleProvider";
 import { bodyOf, json, renderWithApp, serveRoutes } from "../../test/render";
 import { InterviewsInbox } from "../candidate/interviews/InterviewsInbox";
 import { MatchPanel } from "../employer/catalog/MatchPanel";
 import { InterviewsPage } from "../employer/interviews/InterviewsPage";
+
+vi.mock("../../auth/AuthProvider", () => ({ useAuth: () => ({ user: null }) }));
 
 const hours = (h: number) => new Date(Date.now() + h * 3_600_000).toISOString();
 
@@ -33,17 +37,32 @@ const base: EmployerInterview = {
   candidate: null,
 };
 
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  vi.unstubAllGlobals();
+  localStorage.removeItem("itmatch.locale");
+  document.documentElement.lang = "ru";
+});
 
 describe("match panel", () => {
-  it("explains the score by factors on demand", async () => {
+  it("localizes the score label and keeps the supplied match explanation", async () => {
+    localStorage.setItem("itmatch.locale", "ru");
+    const summary = "Грейд подтверждён тестом";
     renderWithApp(
-      <MatchPanel match={{ score: 82, summary: "", factors: [{ key: "skills", label: "Навыки", weight: 40, share: 0.75, detail: "3 из 4" }] }} />,
+      <LocaleProvider>
+        <LanguageSelect />
+        <MatchPanel match={{ score: 82, summary, factors: [{ key: "skills", label: "Навыки", weight: 40, share: 0.75, detail: "3 из 4" }] }} />
+      </LocaleProvider>,
     );
-    expect(screen.getByText("82%")).toBeInTheDocument();
+    expect(screen.getByText("82%").parentElement).toHaveTextContent("82% соответствия");
     expect(screen.queryByText("3 из 4")).not.toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: /Почему/ }));
     expect(screen.getByText("30 из 40")).toBeInTheDocument();
+    expect(screen.getByText("3 из 4")).toBeInTheDocument();
+    await userEvent.selectOptions(screen.getByRole("combobox", { name: "Язык интерфейса" }), "en");
+    expect(screen.getByText("82%").parentElement).toHaveTextContent("82% match");
+    expect(screen.getByText("30 of 40")).toBeInTheDocument();
+    expect(screen.getByText(summary)).toBeInTheDocument();
+    expect(screen.getByText("Навыки")).toBeInTheDocument();
     expect(screen.getByText("3 из 4")).toBeInTheDocument();
   });
 
@@ -66,6 +85,22 @@ describe("match panel", () => {
     expect(screen.getByText(/на место в выдаче не влияет/)).toBeInTheDocument();
     expect(screen.getByText("Python")).toBeInTheDocument();
   });
+});
+
+it.each([
+  ["candidate", InterviewsInbox],
+  ["employer", InterviewsPage],
+] as const)("localizes the scheduled duration in the %s portal", async (role, Page) => {
+  localStorage.setItem("itmatch.locale", "en");
+  const scheduled = { ...base, status: "scheduled", scheduled_at: base.slots[1] };
+  serveRoutes({ [`/${role}/interviews`]: () => json({ items: [scheduled], next_cursor: null }) });
+  renderWithApp(<LocaleProvider><LanguageSelect /><Page /></LocaleProvider>);
+  await userEvent.click(screen.getByRole("radio", { name: "Scheduled" }));
+  expect(await screen.findByText(/ · 60 min$/)).toBeVisible();
+  expect(screen.getByText(base.interviewer)).toBeVisible();
+  await userEvent.selectOptions(screen.getByRole("combobox", { name: "Interface language" }), "ru");
+  expect(screen.getByText(/ · 60 мин$/)).toBeVisible();
+  expect(screen.getByText(base.interviewer)).toBeVisible();
 });
 
 describe("candidate interviews", () => {

@@ -9,7 +9,8 @@ import { Badge } from "../../../ui/Badge";
 type Kind = "match" | "strength" | "need";
 
 function ScoreText({ kind, score }: { kind: Kind; score: number }) {
-  if (kind === "match") return <><span className="tabular">{score}%</span>&nbsp;соответствия</>;
+  const t = useScreenCopy();
+  if (kind === "match") return <><span className="tabular">{score}%</span>&nbsp;{t("соответствия")}</>;
   const value = <span className="tabular">{score}</span>;
   if (kind === "need") return <>под вакансию:&nbsp;{value}&nbsp;из&nbsp;100</>;
   return <>сила профиля:&nbsp;{value}</>;

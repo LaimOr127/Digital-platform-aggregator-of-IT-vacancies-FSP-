@@ -135,7 +135,7 @@ function Row({ item, onWithdraw, onAccept, onDecline, onSchedule }: RowProps) {
   const left = open ? daysLeft(item.expires_at) : null;
   const candidate = item.candidate;
   const who = candidate
-    ? `Кандидат #${candidate.anon_id.slice(0, 6).toUpperCase()}`
+    ? t("Кандидат #{id}", { id: candidate.anon_id.slice(0, 6).toUpperCase() })
     : t("Кандидат скрыл профиль из каталога");
   return (
     <article className="rounded-xl border border-line bg-surface p-5">

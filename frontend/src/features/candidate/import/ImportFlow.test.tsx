@@ -4,8 +4,13 @@ import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Profile, ProfileDraft } from "../../../api/types";
+import { LanguageSelect } from "../../../i18n/LanguageSelect";
+import { LocaleProvider } from "../../../i18n/LocaleProvider";
+import { bodyOf, renderWithApp } from "../../../test/render";
 import { ToastProvider } from "../../../ui/Toast";
 import { ProfileForm } from "../ProfileForm";
+
+vi.mock("../../../auth/AuthProvider", () => ({ useAuth: () => ({ user: null }) }));
 
 const profile: Profile = {
   anon_id: "a1",
@@ -75,7 +80,11 @@ beforeEach(() => {
   });
   vi.stubGlobal("fetch", fetchMock);
 });
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  vi.unstubAllGlobals();
+  localStorage.removeItem("itmatch.locale");
+  document.documentElement.lang = "ru";
+});
 
 function renderForm(p: typeof profile = profile) {
   render(
@@ -86,6 +95,43 @@ function renderForm(p: typeof profile = profile) {
     </QueryClientProvider>,
   );
 }
+
+it("updates the visible name validation when the language changes without losing the edited contact", async () => {
+  const user = userEvent.setup();
+  localStorage.setItem("itmatch.locale", "en");
+  fetchMock.mockImplementation(async (_url, init?: RequestInit) => {
+    if (init?.method === "PATCH") {
+      return new Response(JSON.stringify({ error: {
+        code: "validation_error",
+        message: "Некорректные данные",
+        details: [{ loc: ["body", "full_name"], msg: "Минимум 2 симв." }],
+      } }), { status: 422 });
+    }
+    return json(dictionaries);
+  });
+  renderWithApp(<LocaleProvider>
+    <LanguageSelect />
+    <ProfileForm profile={{ ...profile, full_name: null }} skills={skills} fspLinked={false} />
+  </LocaleProvider>);
+
+  await user.type(screen.getByLabelText("Contact email"), "qa@example.invalid");
+  await user.click(screen.getByRole("button", { name: "Save" }));
+  expect(await screen.findByText("Enter at least 2 characters")).toBeVisible();
+  await user.type(screen.getByLabelText("Full name"), "Я");
+  await user.selectOptions(screen.getByRole("combobox", { name: "Interface language" }), "ru");
+  expect(screen.getByText("Минимум 2 символа")).toBeVisible();
+  expect(screen.queryByText("Enter at least 2 characters")).not.toBeInTheDocument();
+  expect(screen.getByLabelText("Имя и фамилия")).toHaveValue("Я");
+  expect(screen.getByLabelText("Email для связи")).toHaveValue("qa@example.invalid");
+  expect(bodyOf(fetchMock, "/candidate/profile")).toBeNull();
+
+  await user.type(screen.getByLabelText("Имя и фамилия"), "на");
+  await user.click(screen.getByRole("button", { name: "Сохранить" }));
+  expect(await screen.findByText("Минимум 2 симв.")).toBeVisible();
+  await user.selectOptions(screen.getByRole("combobox", { name: "Язык интерфейса" }), "en");
+  expect(screen.getByText("Минимум 2 симв.")).toBeVisible();
+  expect(bodyOf(fetchMock, "/candidate/profile")).toMatchObject({ full_name: "Яна", contacts: { email: "qa@example.invalid" } });
+});
 
 describe("profile autofill", () => {
   it("refreshes the claim and contact fields applied from a batch and keeps other dirty fields", async () => {
